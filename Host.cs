@@ -127,6 +127,9 @@ internal sealed class CraftPanel : Form {
             bootTimer.Tick+=(o,e)=>{bootTimer.Stop();if(!bootConfirmed){switching=true;Close();}};
             bootTimer.Start();
         }
+#if QA
+        ShowInTaskbar=false;Opacity=0;
+#endif
         Shown+=Initialize;
         FormClosing+=(sender,e)=>{
             if (!switching && (clockBusy || runningAction) && e.CloseReason == CloseReason.UserClosing) {
@@ -270,6 +273,10 @@ internal sealed class CraftPanel : Form {
                     if(!libraryReady){switching=true;BeginInvoke(new Action(Close));return;}
                     using(var ev=EventWaitHandle.OpenExisting(@"Local\CraftPanelReady-"+Process.GetCurrentProcess().Id))ev.Set();
                     bootConfirmed=true;bootTimer.Stop();Enabled=true;
+#if QA
+                    File.WriteAllText(Path.Combine(Data,"confirmed.txt"),BuildInfo.Version);
+                    switching=true;BeginInvoke(new Action(Close));return;
+#endif
                 }
                 answer=updates.Command(req);
             }else if(op=="appInstall"){

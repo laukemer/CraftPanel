@@ -71,6 +71,9 @@ internal sealed partial class Setup {
         }catch(ArgumentException){}
         int result=1;
         using(var ui=new Setup()){
+#if QA
+            ui.ShowInTaskbar=false;ui.Opacity=0;
+#endif
             ui.busy=true;ui.desktop.Visible=false;ui.action.Visible=false;ui.bar.Visible=true;
             ui.ControlBox=false;ui.state.Text=T("Подготовка обновления","Preparing update");
             ui.Shown+=async (sender,e)=>{
@@ -81,8 +84,12 @@ internal sealed partial class Setup {
                     result=0;
                 }catch(Exception ex){
                     try{File.AppendAllText(Path.Combine(Root,"update.log"),DateTime.UtcNow.ToString("o")+" "+BuildInfo.Version+" "+ex.GetType().Name+Environment.NewLine);}catch{}
+#if QA
+                    File.WriteAllText(Path.Combine(Root,"error.txt"),ex.Message);
+#else
                     MessageBox.Show(ui,ex.Message,"CraftPanel",MessageBoxButtons.OK,MessageBoxIcon.Error);
                     if(restart&&File.Exists(Exe)&&!File.Exists(Journal))Process.Start(Exe);
+#endif
                 }finally{ui.busy=false;ui.Close();}
             };
             Application.Run(ui);
