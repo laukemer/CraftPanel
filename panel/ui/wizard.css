@@ -1,0 +1,26 @@
+.wz-steps{display:flex;align-items:center;margin:0;padding:0;gap:12px;list-style:none}
+.wz-steps li{display:flex;align-items:center;gap:10px;color:var(--sub);font-weight:550;white-space:nowrap;flex:1}
+.wz-steps li:last-child{flex:0}
+.wz-steps li:not(:last-child):after{content:'';flex:1;height:1px;background:var(--stroke)}
+.wz-steps b{display:grid;place-items:center;width:30px;height:30px;background:var(--card);border-radius:50%;border:1px solid var(--stroke)}
+.wz-steps .now,.wz-steps .passed{color:var(--accent)}
+.wz-steps .now b{background:#70e8b6;color:#102f25}
+.wz-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:16px}
+.wz-gallery .wz-cover,.wz-gallery button.wz-cover:not(.soft,.primary,.ico,.glass,.danger,.address,.user,.text){
+ display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;white-space:normal;padding:0;border-radius:15px;overflow:hidden;gap:0;text-align:left;background:var(--card);color:var(--text);border:1px solid var(--stroke)}
+.wz-gallery button.wz-cover:hover:enabled{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 10px 24px #02050821}
+.wz-cover canvas{width:100%;height:100px;object-fit:cover;image-rendering:pixelated}
+.wz-cardinfo{display:flex;flex-direction:column;padding:17px;gap:7px;flex:1}
+.wz-cardinfo strong{font-size:17px}
+.wz-cardinfo span,.wz-cardinfo p,.wz-cardinfo small{font-weight:420;font-size:13px}
+.wz-cardinfo span{color:var(--accent);margin-top:auto;line-height:1.55;padding-top:5px}
+.wz-cardinfo small{color:var(--sub);font-size:12px}
+.wz-form .wz-folder{overflow:hidden;text-overflow:ellipsis;justify-content:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere;min-height:40px}
+.wz-form details .fields{padding-top:18px}
+.wz-java,.wz-foot{display:flex;align-items:center;gap:12px}
+.wz-java{color:var(--sub);font-size:13px}
+.wz-foot{justify-content:space-between}
+.wz-progress{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:23px;padding:70px 20px}
+.wz-progress progress{width:min(440px,100%);accent-color:var(--accent)}
+#wzError:empty{display:none}
+@media(max-width:710px){.wz-steps li:not(.now) span{display:none}.wz-steps li.now{flex:2}.wz-steps li,.wz-steps{gap:5px}}

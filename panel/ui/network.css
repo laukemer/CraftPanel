@@ -1,0 +1,26 @@
+.cp-net :is(#netCheck,.net-plan){
+  border-radius:11px;
+  background:var(--soft);
+  padding:15px 17px;
+  margin:0;
+  overflow-wrap:anywhere;
+}
+.cp-net #netCheck{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cp-net #netCheck[data-state=ready] strong{color:var(--accent)}
+.cp-net #netCheck:is([data-state=conflict],[data-state=timeout]) strong{color:var(--red)}
+.cp-net #netCheck p,.cp-net #netCheck small,.cp-net .net-plan dt{margin:0;color:var(--sub);font-size:13px}
+.cp-net #netCheck small{max-width:43ch}
+.cp-net #netCheck p{margin-top:4px}
+.cp-net .net-plan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 20px}
+.cp-net .net-plan dd{margin:2px 0 0;font-weight:600}
+.cp-net .net-plan+p{color:var(--sub);font-size:13px}
+.cp-net [data-network]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.cp-net .cp-select .filepath{overflow-wrap:anywhere}
+@media(max-width:900px){
+ .cp-net .net-plan{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:550px){
+ .cp-net :is(#netCheck,.net-plan){padding:12px;gap:10px}
+ .cp-net .cp-netmethods{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cp-net .cp-select .filepath{flex-basis:100%}
+}

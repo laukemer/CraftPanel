@@ -1,0 +1,27 @@
+.mg-body{display:grid;min-width:0;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
+.mg-body .card{min-width:0}
+.mg-body .stack[hidden]{display:none}
+.mg-body .body{gap:16px}
+.mg-body .body span,.mg-body p,.mg-meta dt,.mg-body [data-mg=details]{color:var(--sub);font-size:13px}
+.mg-body .note span{color:inherit}
+.mg-meta,.mg-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0}
+.mg-meta dd{margin:4px 0 0;font-weight:600;font-size:17px}
+.mg-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.mg-body select,.mg-body input{width:100%;text-overflow:ellipsis}
+.mg-body p{margin:4px 0 0}
+.mg-body :is(p,dd,strong,span){overflow-wrap:anywhere;white-space:normal}
+.mg-action,.mg-release{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.mg-action>div,.mg-action>span,.mg-release>div{flex:1 1 255px;min-width:0}
+.mg-release{padding-top:16px;border-top:1px solid var(--stroke)}
+.mg-release strong{color:var(--accent);margin-right:12px}
+.mg-body button:focus-visible,.mg-body select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:870px){
+.mg-meta,.mg-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mg-fields .stack:last-child{grid-column:1/-1}
+}
+@media(max-width:540px){
+.mg-fields{grid-template-columns:minmax(0,1fr)}
+.mg-body .cardhead button,.mg-body .body button{width:100%;white-space:normal;min-height:42px}
+.mg-body .body{padding:16px}
+.mg-body .cardhead{padding:14px 16px}
+}

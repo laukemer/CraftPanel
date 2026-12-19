@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://items.example https://cdn.modrinth.com https://hangarcdn.papermc.io https://avatars.githubusercontent.com https://www.spigotmc.org https://media.forgecdn.net https://mediafilez.forgecdn.net; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; connect-src 'none'">
+<title>CraftPanel</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="main.css">
+<link rel="stylesheet" href="items.css">
+<link rel="stylesheet" href="content.css">
+<link rel="stylesheet" href="wizard.css">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="engines.css">
+<link rel="stylesheet" href="platform.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="network.css">
+<link rel="stylesheet" href="migrate.css">
+<link rel="stylesheet" href="updates.css">
+<script src="landscape.js" defer></script>
+<script src="icons.js" defer></script>
+<script src="app.js" defer></script>
+<script src="pages.js" defer></script>
+<script src="desktop.js" defer></script>
+<script src="locale.js" defer></script>
+<script src="items.js" defer></script>
+<script src="content.js" defer></script>
+<script src="engines.js" defer></script>
+<script src="platform.js" defer></script>
+<script src="crossplay.js" defer></script>
+<script src="network.js" defer></script>
+<script src="packs.js" defer></script>
+<script src="themes.js" defer></script>
+<script src="wizard.js" defer></script>
+<script src="migrate.js" defer></script>
+<script src="updates.js" defer></script>
+</head>
+<body>
+<a href="#content" class="skip">Перейти к содержимому</a>
+<aside id="rail">
+  <div class="brand"><img width="35" height="35" src="icon.png" alt="">Craft<span>Panel</span></div>
+  <div id="switcher"></div><nav id="nav" aria-label="Главное меню"></nav>
+  <div id="connection"></div>
+  <footer>CraftPanel <span id="cpVersion"></span></footer>
+</aside>
+<button id="cover" aria-label="Закрыть меню" data-act="menu"></button>
+<main id="content" tabindex="-1">
+  <header><div class="row"><button id="hamburger" class="ico" data-act="menu" aria-label="Меню"></button><h1>Обзор</h1></div>
+  <div class="row" id="toolbar"></div></header>
+  <div id="notice"></div>
+  <div id="task" role="status" hidden></div>
+  <section id="page"><div class="splash"><img width="52" src="icon.png" alt="">Загрузка библиотеки…</div></section>
+</main>
+<dialog id="dialog" aria-labelledby="modal-heading"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body></html>

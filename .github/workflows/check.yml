@@ -1,0 +1,27 @@
+name: Check
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch and verify Microsoft dependencies
+        shell: pwsh
+        run: ./dependencies.ps1
+      - name: Build installer and validate scripts
+        shell: pwsh
+        run: ./package.ps1
+      - name: Required tests on Windows
+        shell: pwsh
+        run: ./qa/check.ps1

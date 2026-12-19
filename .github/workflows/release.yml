@@ -1,0 +1,58 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch and verify Microsoft dependencies
+        shell: pwsh
+        run: ./dependencies.ps1
+      - name: Build installer and validate scripts
+        shell: pwsh
+        run: ./package.ps1
+      - name: Required tests on Windows
+        shell: pwsh
+        run: ./qa/check.ps1
+      - name: Sign release metadata and check tag
+        shell: pwsh
+        env:
+          CRAFTPANEL_RELEASE_SIGNING: ${{ secrets.CRAFTPANEL_RELEASE_SIGNING }}
+        run: ./sign-release.ps1
+      - name: Verify the signature and rejection paths
+        shell: pwsh
+        run: ./qa/check.ps1 -Signed
+      - name: Publish only a complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=(Get-Content panel/version.txt -Raw).Trim()
+          if ($env:GITHUB_REF_NAME -cne "v$v"){throw 'Version mismatch'}
+          $notes=(Get-Content CHANGELOG.md -Raw) -split '(?m)^## ' | Where-Object { $_.StartsWith("v$v`n") -or $_.StartsWith("v$v`r") } | Select-Object -First 1
+          if(!$notes){throw 'Missing release notes'}
+          $notes.Substring($notes.IndexOf("`n")+1).Trim() | Set-Content dist/notes.md -Encoding utf8
+          $files=@("dist/CraftPanel-Setup-$v-x64.exe","dist/CraftPanel-Setup-$v-x64.exe.sha256",'dist/update.json','dist/update.sig')
+          foreach($f in $files){if(!(Test-Path -LiteralPath $f)){throw 'Missing artifact'}}
+          $extra=@()
+          if($v.Contains('-')){$extra+='--prerelease'}
+          gh release create "v$v" @files --verify-tag --draft --title "CraftPanel $v" --notes-file dist/notes.md @extra
+          if($LASTEXITCODE){throw 'Failed to upload draft'}
+          $count=gh release view "v$v" --json assets --jq '.assets | length'
+          if($LASTEXITCODE -or [int]$count -ne $files.Count){throw 'Release assets incomplete'}
+          gh release edit "v$v" --draft=false
+          if($LASTEXITCODE){throw 'Failed to publish release'}

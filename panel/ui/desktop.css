@@ -1,0 +1,132 @@
+:root{--accent:#70e8b6;--rail:222px;--round:15px}
+body{background:var(--bg)}
+.browse .brand{margin-bottom:5px}
+#rail{padding-inline:13px}
+.brand{padding-block:19px}
+nav{gap:3px;padding-bottom:12px}
+nav small,nav small:first-child{margin:11px 13px 5px}
+nav button{min-height:37px;gap:11px}
+nav button span,.selectedServer strong,.tileinfo h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recent{display:flex;flex-direction:column;margin-top:8px;gap:3px}
+#recent button{font-size:13px}
+#recent i{margin:0 6px}
+#recent .dot:not(.green){color:var(--dim)}
+.selectedServer{width:100%;text-align:left;justify-content:flex-start;padding:11px 12px;background:var(--soft);border:1px solid var(--stroke);color:var(--text);gap:10px}
+.selectedServer span{min-width:0;flex:1}
+.selectedServer strong,.selectedServer small{display:block}
+.selectedServer small{font-weight:400}
+.selectedServer svg:first-child{color:var(--accent)}
+#toolbar .ico,#refreshIcon{background:var(--card);border-color:var(--stroke);color:var(--sub);min-width:37px;height:38px}
+#toolbar .lang{font-size:12px;letter-spacing:.3px}
+#toolbar .ico:hover{background:var(--soft);color:var(--text)}
+.hero.welcome{min-height:clamp(268px,34vh,385px);color:#fff}
+.eyebrow{display:flex;align-items:center;gap:10px;letter-spacing:1.55px;font-size:11px;font-weight:650;color:#82e8bd;margin-bottom:16px}
+.eyebrow span{opacity:.55}
+.welcome .heroText{padding:34px clamp(23px,3vw,54px);max-width:80%}
+.welcome h2{font-size:clamp(31px,3.05vw,52px);line-height:1.1;letter-spacing:-.043em;font-weight:670}
+.welcome p{margin:12px 0 27px;font-size:15px;color:#c6d5e5;max-width:35ch}
+.welcome button{height:44px;padding-inline:18px;font-size:14px}
+.shelfTitle{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin:9px 0 0}
+.shelfTitle h2{font-size:19px}
+.shelfTitle .search{max-width:270px}
+#poolSize{color:var(--sub);font-variant-numeric:tabular-nums}
+#libraryCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(285px,100%),1fr));gap:var(--gap)}
+.libraryCard{border-radius:16px;transition:box-shadow .16s ease,border-color .16s ease}
+.libraryCard:hover{border-color:var(--dim);box-shadow:0 6px 18px #0001}
+.scene{height:106px;position:relative;overflow:hidden;background:var(--side)}
+.scene canvas{height:100%;width:100%;object-fit:cover;object-position:90% 50%;image-rendering:pixelated}
+.scene .pill{position:absolute;top:13px;left:15px;background:#192335e8;color:#e3eaf4}
+.scene .pill.on{background:#123d32ec;color:#98f7cd}
+@media(min-width:840px){
+ .libraryCard:only-child{grid-column:1/-1;display:grid;grid-template-columns:26% minmax(0,1fr) auto;align-items:center}
+ .libraryCard:only-child .scene{height:142px}
+ .libraryCard:only-child .tileinfo{padding:10px 24px}
+ .libraryCard:only-child .tileinfo h2{font-size:23px}
+ .libraryCard:only-child .tileactions button:first-child{min-width:140px}
+}
+[data-theme=light] .hero.welcome .heroText p{color:#d8e6f4}
+[data-theme=light] .hero #hard,[data-theme=light] .hero .meta{color:#e0e9fa}
+#toolbar .ico:hover:enabled{color:var(--text)}
+.scene canvas{object-position:center}
+#recent button{width:100%;min-width:0}
+@media(min-width:796px) and (max-width:1100px){#recent{display:none}}
+.tileinfo{padding:15px 19px 0}
+.tileinfo span{color:var(--sub);font-size:13px}
+.tileinfo h2{font-size:19px;margin-bottom:4px}
+.tileinfo b{font-weight:400;padding-inline:4px}
+.tileactions{padding:18px;display:flex;gap:10px}
+.tileactions button:first-child{flex:1;flex-direction:row-reverse;justify-content:space-between}
+#libraryCards>.empty,.firstSteps{grid-column:1/-1}
+.firstSteps{display:flex;gap:16px;align-items:center;padding:clamp(20px,3vw,47px);border:1px dashed var(--stroke);border-radius:14px;background:var(--side)}
+.firstSteps svg{color:var(--accent)}
+.firstSteps strong{font-size:16px}
+.filepath{overflow-wrap:anywhere}
+dialog:has(#importName){width:min(640px,95vw)}
+dialog:has(#importName) .facts .card{padding:12px;background:var(--side)}
+#importError{color:var(--red)}
+summary{cursor:pointer}
+#page{animation:appear .18s ease-out}
+@keyframes appear{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+:root[data-theme=light]{
+ color-scheme:light;--bg:#f4f6fa;--side:#fff;--card:#fff;--soft:#edf1f7;--stroke:#dbe2eb;--text:#142134;--sub:#4c5c71;--dim:#63738b;--green:#107d5d;--accent:#087555;--red:#b83834
+}
+[data-theme=light] :is(#rail,.cardhead,.actions,.cmd,.modalfoot,.user,.rosterEnd,.item,.rows>div){border-color:var(--stroke)}
+[data-theme=light] :is(.brand,.modalbody p,.stack,.field,.stack input,.stack select,.field input,.field select,.metric span,.facts small,.metric em,.field small,nav button,footer,nav small,.user>svg:last-child,p){color:var(--sub)}
+[data-theme=light] :is(.brand,.field input,.field select,.stack input,.stack select){color:var(--text)}
+[data-theme=light] :is(.field,.connect,#estimate .card,.report){background:#f6f8fc;border-color:#dbe3ee;color:var(--text)}
+[data-theme=light] :is(button:not(.primary,.glass,.danger,.address,.user,.text,.ico),select:not(.mode select),select option,input:not([type=checkbox])){background:#f4f7fb;color:#33455a;border-color:#d3dce8}
+[data-theme=light] .cmd input:not([type=checkbox]),[data-theme=light] nav button:not(.primary){background:transparent;border-color:transparent}
+[data-theme=light] :is(.primary,#power .primary){background:#67e7b0;border-color:#55d9a4;color:#06291b}
+[data-theme=light] :is(.danger,.red){color:#ac2527;background:#ffecea;border-color:#ffb5b4}
+[data-theme=light] .tag,[data-theme=light] nav button[aria-current=page]:not(.primary),[data-theme=light] .tabs button.current:not(.primary){background:#d6f7ea;color:#075b44;border-color:#bbe4d4}
+[data-theme=light] :is(.meta,.welcome p,.mode,.glass,.address){color:#e0eaf8}
+[data-theme=light] .mode select{color:#fff;background:transparent}
+[data-theme=light] :is(.soft,.ico,.user,.text,nav button):hover:enabled{color:#132839;background:#e4edf7}
+[data-theme=light] input::placeholder{color:#647287}
+[data-theme=light] #navcount{background:#e2e8f0;color:var(--text)}
+[data-theme=light] .note{background:#ebf4ff;color:#184b80;border-color:#cfe1f8}
+[data-theme=light] .note.warn{background:#fff5e3;color:#7a4918;border-color:#f6d69d}
+[data-theme=light] .terminal{background:#111b29;color:#dce7f5}
+[data-theme=light] .toggle input:checked:before{background:white}
+[data-theme=light] :is(.mint,.blue,.amber,.peach){background:#eff4fa;color:#316969}
+[data-theme=light] .dot.green{color:#0c875d}
+[data-theme=light] .green{color:#077052}
+[data-theme=light] dialog{border-color:#dbe3ef}
+#toolbar .ico{flex-shrink:0}
+@media(min-width:1101px) and (max-height:849px){
+ nav{gap:2px}
+ nav button{min-height:33px;font-size:13px}
+ nav small,nav small:first-child{margin-top:8px;margin-bottom:4px}
+ .brand{padding-block:15px}
+ .connect,.selectedServer{padding-block:9px}
+ footer{margin-block:10px}
+}
+@media(max-width:1100px) and (min-width:796px){
+ :root{--rail:80px}
+ #rail{padding-inline:10px}
+ .selectedServer span,.selectedServer svg:last-child{display:none}
+ .selectedServer{justify-content:center}
+ nav button:nth-of-type(5){margin-top:0}
+ #recent button{min-height:25px}
+}
+@media(max-width:950px){
+ #toolbar button:first-child:not(.ico){font-size:0;gap:0;padding:0;width:38px}
+ .welcome .heroText{max-width:95%}
+ #toolbar{gap:6px}
+ header{height:74px}
+}
+@media(max-width:620px){
+ header h1{font-size:18px;overflow-wrap:anywhere}
+ #toolbar .ico,#toolbar #refreshIcon,#toolbar button:first-child:not(.ico){width:31px;height:33px;min-width:30px;min-height:31px}
+ #toolbar{gap:4px}
+ .welcome .heroText{max-width:100%;padding:22px}
+ .welcome button{font-size:13px;padding:0 11px}
+ .shelfTitle .search{max-width:none;flex-basis:100%}
+ .firstSteps{align-items:flex-start}
+ .welcome h2{max-width:13ch;font-size:31px}
+ .hero.welcome{min-height:391px}
+ .welcome .scrim{background:linear-gradient(0deg,#121c2b 0%,#121c2bf5 35%,#121c2b95 63%,transparent)}
+ .eyebrow{font-size:10px}
+ .welcome p{font-size:14px;margin-bottom:17px}
+}
+@media(max-width:410px){.welcome .row button{width:100%}.welcome .heroText{padding:19px}.welcome .scrim{background:linear-gradient(0deg,#101e30 0%,#101e30f7 45%,#101e30a8 72%,transparent)}.hero.welcome{min-height:433px}}
