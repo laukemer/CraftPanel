@@ -54,7 +54,7 @@ function Invoke-Schedule($req){
             }
             if($crash -and ($temp.tries -ge 3 -or $clock.Ticks-$temp.last -lt [timespan]::FromSeconds(60).Ticks)){$crash=$false}
             if(!$s -and ($due -or $crash)){
-                $mode=if(!$Server.legacy){'MANAGED'}elseif($crash){$temp.mode}else{'PERFORMANCE'}
+                $mode=if(!$Server.legacy){'MANAGED'}elseif($crash){$temp.mode}elseif($Server.tuning){'TUNED'}else{'PERFORMANCE'}
                 $local=if($crash){[bool]$temp.local}else{$Server.legacy -and $policy.local}
                 $temp.last=$clock.Ticks
                 if($crash){$temp.tries++}

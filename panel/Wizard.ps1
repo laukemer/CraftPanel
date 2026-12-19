@@ -4,7 +4,7 @@ $script:WizardBase = Join-Path $env:LOCALAPPDATA 'CraftPanel'
 $script:WizardUtf = [Text.UTF8Encoding]::new($false)
 $script:WizardVersion=if($PanelVersion){$PanelVersion}elseif([IO.File]::Exists("$PSScriptRoot\version.txt")){[IO.File]::ReadAllText("$PSScriptRoot\version.txt").Trim()}else{'dev'}
 $script:WizardAgent = "CraftPanel/$script:WizardVersion (Windows desktop)"
-$script:EngineGameId='^\d{1,2}\.\d{1,3}(?:\.\d{1,3})?(?:-(?:snapshot|pre|rc)-?\d{1,3})?$'
+. "$PSScriptRoot\VersionHistory.ps1"
 $script:NoEngineCache=$false
 $script:WizardSources = @('piston-meta.mojang.com','piston-data.mojang.com','launcher.mojang.com','meta.fabricmc.net',
     'api.purpurmc.org','fill.papermc.io','fill-data.papermc.io','files.minecraftforge.net','maven.minecraftforge.net',
@@ -121,7 +121,7 @@ function Remove-WizardStage([string]$Base,[string]$Path) {
     Remove-Item -LiteralPath $actual -Recurse -Force
 }
 function WizardGetJava {
-    param([ValidateRange(8,99)][int]$Major,[switch]$Install,[switch]$Jdk)
+    param([ValidateRange(8,99)][int]$Major,[switch]$Install,[switch]$Jdk,[switch]$List)
     $cache=Join-Path $script:WizardBase 'Java'
     $places=@("$cache\$Major")
     if ($env:JAVA_HOME) { $places+=$env:JAVA_HOME }
@@ -134,9 +134,15 @@ function WizardGetJava {
             $places+=@(Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | Where-Object Name -Match '^(?:jdk|jre|zulu|java)' | Select-Object -ExpandProperty FullName)
         }
     }
+    if($List){$places=@($places|Select-Object -Unique)}
     foreach ($loc in $places) {
-        if (Test-WizardJava $loc $Major -Jdk:$Jdk) { return (Join-Path $loc 'bin\java.exe') }
+        if (Test-WizardJava $loc $Major -Jdk:$Jdk) {
+            $exe=Join-Path $loc 'bin\java.exe'
+            if(!$List){return $exe}
+            $exe
+        }
     }
+    if($List){return}
     if (!$Install) { return }
     $null=[IO.Directory]::CreateDirectory($cache)
     Test-WizardPath $cache
@@ -177,11 +183,15 @@ function Get-WizardTemplates {
     )
 }
 function Get-WizardVersions([switch]$Experimental,[switch]$Archive) {
-    $manifest=Get-EngineMeta 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+    $manifest=Get-EngineMeta $script:GameManifest
     $list=@(foreach($row in $manifest.versions){
         if($row.id -cnotmatch $script:EngineGameId){continue}
         if($row.type -cne 'release' -and !($Experimental -and $row.type -ceq 'snapshot')){continue}
-        if(!$Archive -and [version]($row.id -replace '-.+$','') -lt [version]'1.18.2'){continue}
+        # Mojang supplies only a client for releases through 1.2.4. The history browser
+        # keeps those entries and verifies downloads.server for the exact selection.
+        if($row.id -match '^1\.(?:0|1|2\.[1-4])$'){continue}
+        if(!$Archive -and (Get-GameBaseline $row.id) -lt [version]'1.18.2'){continue}
+        if($EngineCatalogState -and $EngineCatalogState.beta -and $row.type -cne 'release'){$EngineCatalogState.beta[$row.id]=$true}
         $row
     })
     if (!$list.Count) { throw 'Не удалось прочитать список релизов Minecraft.' }
@@ -222,6 +232,14 @@ function Start-WizardInstaller([string]$Folder,[string]$Java,[string]$Params,[st
 }
 function Install-WizardCore([string]$Folder,[string]$Kind,[string]$Game,[string]$Java,$Files) {
     Set-WizardProgress 'Загрузка ядра' 35
+    $fix=Get-GameLogFix $Game $Kind
+    if($fix.file -and !$Files.custom){
+        $dir=Join-Path $Folder '.craftpanel'
+        $null=[IO.Directory]::CreateDirectory($dir)
+        Test-WizardPath $dir
+        Get-WizardData "https://launcher.mojang.com/v1/objects/$($fix.sha1)/$($fix.file)" (Join-Path $dir $fix.file) $fix.sha1 SHA1 1
+        $Files.mojangLog=$true
+    }
     if($Files.custom){
         [IO.File]::Copy($Files.custom,"$Folder\server.jar")
         if((Get-FileHash "$Folder\server.jar").Hash -ne $Files.hash){throw 'Содержимое JAR изменилось.'}
@@ -342,11 +360,17 @@ function Test-WizardRequest($Req) {
     if($null -ne $Req.minHeap){$null=Get-WizardInteger $Req.minHeap 0 $Req.heap 'Стартовая память'}
     if($null -ne $Req.cpu){$null=Get-WizardInteger $Req.cpu 0 128 'Процессоры'}
     if($Req.gc -and $Req.gc -cnotin 'auto','g1','zgc'){throw 'Неизвестный сборщик мусора.'}
+    if([int]$Req.cpu -gt 0 -and [int]$Req.major -lt 11){throw 'Настройка числа процессоров доступна с Java 11.'}
+    if($Req.gc -eq 'zgc' -and [int]$Req.major -lt 16){throw 'ZGC требует Java 16 или новее.'}
+    if(!$Req.major -and $Req.gc -in 'g1','zgc'){throw 'Для этой сборки настройки Java недоступны.'}
     if($Req.jarPath -and $Req.template -ne 'custom'){throw 'Выберите собственный сервер.'}
     $null=Get-WizardInteger $Req.port 1024 65535 'Порт'
     $null=Get-WizardInteger $Req.players 1 500 'Слоты'
-    $null=Get-WizardInteger $Req.view 3 32 'Дальность'
-    $null=Get-WizardInteger $Req.sim 3 $Req.view 'Симуляция'
+    $features=Get-GameFeatures $Req.version
+    if(($Req.game -in 'adventure','spectator' -and !$features[$Req.game]) -or
+       ($Req.world -in 'large_biomes','amplified' -and !$features[$Req.world])){throw 'Выбранный режим или генерация недоступны для этой версии Minecraft.'}
+    $null=Get-WizardInteger $Req.view 3 $features.maxView 'Дальность'
+    if($features.simulation){$null=Get-WizardInteger $Req.sim 3 $Req.view 'Симуляция'}
     $null=Get-WizardInteger $Req.spawn 0 10000 'Защита спавна'
     $null=Get-WizardInteger $Req.idle 0 10080 'Простой'
     $null=Get-WizardInteger $Req.opLevel 1 4 'Уровень оператора'
@@ -385,7 +409,12 @@ function Write-WizardConfig([string]$Folder,$Req,$Template) {
         'enable-query'=$false
         'enable-rcon'=$false
     }
-    $gameVersion=[version]($Req.version -replace '-.+$','')
+    $gameVersion=Get-GameBaseline $Req.version
+    $features=Get-GameFeatures $Req.version
+    $keys=@{simulation='simulation-distance';spawn='spawn-protection';forceMode='force-gamemode';hidden='hide-online-players';idle='player-idle-timeout';opLevel='op-permission-level'}
+    foreach($key in $keys.Keys){if(!$features[$key]){$map.Remove($keys[$key])}}
+    if($gameVersion -lt [version]'1.13'){$map.Remove('enforce-whitelist')}
+    if($gameVersion -lt [version]'1.16'){$map.Remove('enable-status')}
     if($gameVersion -lt [version]'1.18'){
         $map['level-type']=@{normal='default';flat='flat';large_biomes='largeBiomes';amplified='amplified'}[$Req.world]
         if($gameVersion -lt [version]'1.13'){
@@ -420,7 +449,7 @@ function New-WizardServer($Req,[string]$Destination) {
     $tpl=Test-WizardRequest $Req
     $script:NoEngineCache=$true
     $files=Get-WizardCore $Req.version $Req.core $Req.contact $Req.build $Req.jarPath
-    if ([string]$files.build -cne [string]$Req.build -or ($files.major -and $Req.major -notin @(Get-EngineRuntimes $Req.core $files.major)) -or (!$files.major -and [int]$Req.major -ne 0)) { throw 'Доступная сборка изменилась. Вернитесь к выбору версии.' }
+    if ([string]$files.build -cne [string]$Req.build -or ($files.major -and $Req.major -notin @(Get-EngineRuntimes $Req.core $files.major $Req.version)) -or (!$files.major -and [int]$Req.major -ne 0)) { throw 'Доступная сборка изменилась. Вернитесь к выбору версии.' }
     if ($files.major -and $Req.major -lt 16 -and $Req.gc -eq 'zgc'){throw 'Выберите другой сборщик мусора для старой Java.'}
     if ($files.beta -and !$Req.allowBeta) { throw 'Подтвердите установку бета-версии.' }
     $java=if($files.major){WizardGetJava -Major ([int]$Req.major) -Jdk:($Req.core -in 'Spigot','CraftBukkit') -Install:$Req.installJava}else{''}
@@ -470,6 +499,7 @@ function Invoke-WizardOperation($Req) {
     switch -Exact ($Req.op) {
         'wizardMeta' {
             $EngineCatalogState=@{force=($Req.force -eq $true);offline=$false;seen=@{}}
+            if($Req.history -eq $true){return Get-GameHistory $Req}
             if($Req.java -eq $true){
                 $info=Get-EngineMeta 'https://api.adoptium.net/v3/info/available_releases'
                 return @{java=@($info.available_releases|Where-Object {$_ -in 8..99});lts=@($info.available_lts_releases|Where-Object {$_ -in 8..99});offline=$EngineCatalogState.offline}
@@ -477,14 +507,17 @@ function Invoke-WizardOperation($Req) {
             $versions=@(Get-WizardVersions -Experimental:($Req.experimental -eq $true) | ForEach-Object {$_.id})
             return @{versions=$versions;templates=@(Get-WizardTemplates);cores=$script:WizardCores;offline=$EngineCatalogState.offline}
         }
-        'wizardBuilds' {return Get-EngineChoices $Req}
+        'wizardBuilds' {
+            if($Req.probe -eq $true){return Get-HistoryEngine $Req}
+            return Get-EngineChoices $Req
+        }
         'wizardCheck' {
             $f=Get-WizardCore $Req.version $Req.core $Req.contact $Req.pickedBuild $Req.jarPath
-            $runtimes=@(foreach($major in Get-EngineRuntimes $Req.core $f.major){
+            $runtimes=@(foreach($major in Get-EngineRuntimes $Req.core $f.major $Req.version){
                 $exe=WizardGetJava -Major $major -Jdk:($Req.core -in 'Spigot','CraftBukkit')
                 @{major=$major;installed=[bool]$exe}
             })
-            return @{build=$f.build;major=$f.major;beta=$f.beta;installed=(!$f.major -or $runtimes[0].installed);runtimes=$runtimes}
+            return @{build=$f.build;major=$f.major;beta=$f.beta;installed=(!$f.major -or $runtimes[0].installed);runtimes=$runtimes;features=(Get-GameFeatures $Req.version)}
         }
         {$_ -in 'wizardCreate','wizardProgress','wizardCancel'} {
             if ($Req.job -cnotmatch '^[a-f0-9]{32}$') { throw 'Неверный номер установки.' }

@@ -8,7 +8,7 @@ $ToolDir=Join-Path $PSScriptRoot 'native'
 . "$PSScriptRoot\Options.ps1"
 . "$PSScriptRoot\Read.ps1"
 function Start-PanelServer([string]$Mode,[bool]$Local) {
-    if ($Mode -cnotin 'MANAGED','BALANCED','PERFORMANCE','ULTRA_DISTANCE') { throw 'Проверьте режим запуска.' }
+    if ($Mode -cnotin 'MANAGED','BALANCED','PERFORMANCE','ULTRA_DISTANCE','TUNED') { throw 'Проверьте режим запуска.' }
     $guard=Enter-McLock
     $guard.Dispose()
     $params="-NoLogo -NoProfile -NonInteractive -File .\Boot.ps1 -Mode $Mode"
@@ -67,7 +67,7 @@ function Invoke-PanelOperation($req) {
     if($req.op -in 'inspect','attach'){
         $candidate=Inspect-Server $req.path $req
         if($req.op -eq 'inspect'){return @{server=$candidate;inventory=Get-Inventory $candidate.path}}
-        if ((!$candidate.major -and $candidate.core -notin 'Bedrock','PocketMine-MP') -or $candidate.version -notmatch '^\d+\.\d+(?:\.\d+)?(?:-(?:snapshot|pre|rc)-?\d{1,3})?$'){ throw 'Укажите точную версию Minecraft.' }
+        if ((!$candidate.major -and $candidate.core -notin 'Bedrock','PocketMine-MP') -or $candidate.version -cnotmatch $script:EngineGameId){ throw 'Укажите точную версию Minecraft.' }
         $old=Get-Library | Where-Object path -eq $candidate.path |Select-Object -First 1
         if ($old){return Get-Registered $old.id}
         Save-Registered $candidate
@@ -100,20 +100,36 @@ function Invoke-PanelOperation($req) {
     if(!$ServerIP -or $ServerIP -in '0.0.0.0','::','localhost'){$ServerIP='127.0.0.1'}
     $UseStatus=(Get-ServerProperty $properties 'enable-status' 'true') -eq 'true'
     if($Core -in 'Bedrock','PocketMine-MP','PowerNukkitX','Velocity','BungeeCord','Waterfall'){$UseStatus=$false}
+    if((Get-GameBaseline $Version) -lt [version]'1.7'){$UseStatus=$false}
     if($Core -in 'Velocity','BungeeCord','Waterfall'){$ServerPort=[int]$Server.port}
     $LevelName=Get-LevelName $properties
     if([IO.Directory]::Exists("$Root\$LevelName") -and ([IO.File]::GetAttributes("$Root\$LevelName") -band [IO.FileAttributes]::ReparsePoint)){throw 'Ссылка вместо папки мира.'}
     . "$PSScriptRoot\Options.ps1"
     if(!$Server.legacy){
         $Schema['server-port']=@('Порт сервера','Система',1,65535)
-        $Schema['view-distance']=@('Дальность прорисовки','Основные',2,32)
-        $Schema['simulation-distance']=@('Дальность симуляции','Основные',2,32)
-        if([version]($Version -replace '-.+$','') -lt [version]'1.21.9'){$Schema['pvp']=@('Бои между игроками','Основные')}
+        $Schema['view-distance']=@('Дальность прорисовки','Основные',2,(Get-GameFeatures $Version).maxView)
+        if((Get-GameBaseline $Version) -ge [version]'1.18'){$Schema['simulation-distance']=@('Дальность симуляции','Основные',2,32)}
+        if((Get-GameBaseline $Version) -lt [version]'1.21.9'){$Schema['pvp']=@('Бои между игроками','Основные')}
         if($req.op -in 'profile','reset','check','update','pause','continue','progress','generate','plan'){throw 'Это действие относится к исходному серверу Fabric 26.4.'}
     }
     . "$ToolDir\Diagnostics.ps1" -FunctionsOnly
     . "$ToolDir\Archive.ps1"
     if($req.op -in 'restore','backup','verify' -or $req.op -like 'vault*'){return Invoke-Vault $req}
+    if($req.op -in 'modeInfo','modeSave'){
+        . "$PSScriptRoot\Performance.ps1"
+        return Invoke-Performance $req
+    }
+    if($req.op -in 'serverConfig','serverRuntime','serverRules'){
+        . "$PSScriptRoot\Wizard.ps1"
+        . "$PSScriptRoot\ServerConfig.ps1"
+        return Invoke-ServerConfig $req
+    }
+    if($req.op -in 'seedCatalog','seedPlan','seedApply'){
+        . "$PSScriptRoot\SeedCatalog.ps1"
+        if($req.op -eq 'seedCatalog'){return Get-SeedCatalog}
+        . "$PSScriptRoot\SeedWorld.ps1"
+        return Invoke-SeedWorld $req
+    }
     if($req.op -like 'engine*'){. "$PSScriptRoot\Wizard.ps1";return Invoke-EngineOperation $req}
     if($req.op -like 'migrate*'){. "$PSScriptRoot\Wizard.ps1";. "$PSScriptRoot\Migrate.ps1";return Invoke-Migration $req}
     if($req.op -like 'net*'){. "$PSScriptRoot\Network.ps1";return Invoke-NetworkOperation $req}
@@ -188,6 +204,7 @@ function Invoke-PanelOperation($req) {
             }
             'setHeap' {
                 $heap=[int]$req.heap
+                if([int]$Server.tuning.values.Min -gt $heap){throw 'Лимит ниже стартовой памяти режима.'}
                 if ($heap -lt 1 -or $heap -gt 128){throw 'Лимит памяти от 1 до 128 ГБ.'}
                 $lock=Enter-McLock
                 try{

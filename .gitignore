@@ -31,6 +31,7 @@
 !/panel/*.cs
 !/panel/version.txt
 !/panel/ItemFacts.json
+!/panel/SeedCatalog.json
 !/panel/WebView2-LICENSE.txt
 !/panel/native/
 !/panel/ui/
@@ -40,6 +41,9 @@
 !/panel/ui/*.html
 !/panel/ui/*.js
 !/panel/ui/*.css
+!/panel/ui/seeds/
+/panel/ui/seeds/*
+!/panel/ui/seeds/*.jpg
 /docs/*
 !/docs/*.md
 *.log

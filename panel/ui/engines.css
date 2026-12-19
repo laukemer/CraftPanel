@@ -31,3 +31,55 @@
 .wz-form #wzJar{overflow-wrap:anywhere;white-space:normal;height:auto}
 #wzEngineDetails{border-bottom:1px solid var(--stroke);padding-bottom:10px}
 @media(max-width:680px){.eg-grid{grid-template-columns:1fr}.eg-filters{gap:4px}.eg-grid .eg-choice span{display:flex;flex-wrap:wrap;align-items:center;gap:8px}}
+
+/* Mojang release history, shared by setup and migration. */
+.vh{container-type:inline-size;min-width:0;border:1px solid var(--stroke);border-radius:12px;background:var(--card)}
+.vh>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;cursor:pointer}
+.vh>summary>svg:first-child,.vh[open]>summary strong{color:var(--accent)}
+.vh>summary>svg:last-child{margin-left:auto;transition:transform .16s}
+.vh[open]>summary>svg:last-child{transform:rotate(90deg)}
+.vh>summary>span,.vh-count,.vh-loading,.vh-info p,.vh-progress,.vh-contact,.vh-errors{color:var(--sub);font-size:13px;font-weight:400}
+.vh-content{padding:0 14px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.vh-filter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,194px) 40px;gap:9px}
+.vh-filter .search,.vh-filter select,.vh-filter input{min-width:0;width:100%;max-width:none}
+.vh-filter button{padding:0}
+.vh-split{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:16px}
+.vh-count{margin-bottom:6px}
+.vh-list{overflow:auto;max-height:302px;overscroll-behavior:contain;padding:2px;scrollbar-gutter:stable}
+.vh .vh-list .vh-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:center;width:100%;padding:9px 10px;gap:8px;
+  min-height:42px;text-align:left;border:1px solid transparent;border-bottom-color:var(--stroke);border-radius:7px;white-space:normal;
+  background:transparent;font-size:13px;color:var(--text);overflow-wrap:anywhere}
+.vh .vh-row span:first-child,.vh .vh-choices span{color:var(--text);font-weight:600}
+.vh .vh-row :is(time,span:nth-child(2)){font-size:12px;font-weight:400;color:var(--sub)}
+.vh .vh-row small{display:block;color:var(--accent);font-weight:500}
+.vh .vh-row:focus-visible{outline-offset:-2px}
+.vh .vh-list .vh-row:hover:enabled{background:var(--soft)}
+.vh .vh-list .vh-row[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.vh-info{background:var(--soft);border-radius:10px;min-width:0;padding:16px;overflow-wrap:anywhere}
+.vh-info strong{display:block;font-size:16px;margin-bottom:4px}
+.vh-info p{margin-block:5px}
+.vh-check,.vh-choices{min-width:0;display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+.vh-check{margin-top:12px}
+.vh-choices{max-height:230px;overflow:auto;padding:3px}
+.vh-choices button.soft{justify-content:flex-start;background:var(--card);border-color:var(--stroke);min-height:42px;padding:6px 10px;text-align:left;white-space:normal}
+.vh-choices button.soft:hover:enabled{border-color:var(--accent);color:var(--accent)}
+.vh-choices small{margin-left:auto;white-space:nowrap}
+.vh-loading{display:flex;align-items:center;gap:8px;padding:6px}
+.vh-choices:empty,.vh-errors:empty{display:none}
+.vh-contact .stack,.vh-contact button{margin-top:8px}
+.vh-contact button{white-space:normal}
+@container(max-width:680px){
+  .vh-split{grid-template-columns:minmax(0,1fr)}
+  .vh-list{max-height:218px}
+}
+@container(max-width:440px){
+  .vh-content{padding:0 9px 9px}
+  .vh-filter{grid-template-columns:minmax(0,1fr) 40px}
+  .vh-filter .search{grid-column:1/-1}
+  .vh .vh-list .vh-row{grid-template-columns:minmax(0,1fr) auto;gap:2px 6px}
+  .vh .vh-row span:first-child{grid-row:span 2}
+  .vh .vh-row :is(time,span:nth-child(2)){text-align:right}
+  .vh-info{padding:12px}
+}
+@media(max-width:600px){.vh>summary>span{display:none}}
+@media(prefers-reduced-motion:reduce){.vh>summary>svg:last-child{transition:none}}

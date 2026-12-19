@@ -74,7 +74,141 @@ function draw(value,pick,custom){
   };
   refresh();
 }
-window.EngineUI={draw,engine,summary:id=>{
+// The complete Mojang catalogue is separate from the installable builds of one engine.
+// Query descriptors on selection, then check providers one at a time to avoid flooding the bridge.
+function historyPicker(host,{cores,template='',stableOnly=false,contact,select,blocked=()=>false}){
+  if(!host)return;
+  const title=tr('Все версии Minecraft','Minecraft version history');
+  const categories=['Release','Snapshot','Pre-release','Release Candidate','Beta','Alpha'];
+  const placeholder=tr('Номер версии или дата','Version number or date');
+  const label=tr('Категория версии','Version category');
+  host.innerHTML=`<details class="vh"><summary>${icon('layers',17)}<strong>${title}</strong><span>Alpha – Release</span>${icon('right',15)}</summary>
+    <div class="vh-content">
+      <div class="vh-filter">
+        <label class="search">${icon('search',15)}<input type="search" autocomplete="off" placeholder="${placeholder}" aria-label="${placeholder}"></label>
+        <select aria-label="${label}"><option value="">${tr('Все категории','All categories')}</option>${categories.map(c=>`<option>${c}</option>`).join('')}</select>
+        <button class="soft" type="button" data-vh-reload title="${tr('Обновить список Mojang','Reload Mojang catalogue')}" aria-label="${tr('Обновить список Mojang','Reload Mojang catalogue')}">${icon('refresh',16)}</button>
+      </div>
+      <div class="vh-split"><div class="vh-index"><div class="vh-count" role="status"></div><div class="vh-list"></div></div>
+        <div class="vh-info" aria-live="polite"></div></div>
+    </div>
+  </details>`;
+  const get=selector=>host.querySelector(selector);
+  const details=get('details'),filter=get('select'),query=get('input'),list=get('.vh-list'),count=get('.vh-count'),info=get('.vh-info');
+  const wait=message=>`<div class="vh-loading"><i class="spinner"></i>${esc(message)}</div>`;
+  const hint=()=>{info.innerHTML=`<strong>${tr('Совместимость','Compatibility')}</strong>
+      <p>${tr('Выберите версию для проверки серверного файла, ядер и Java.','Pick a version to check the server file, engines and Java.')}</p>
+      ${stableOnly?`<p>${tr('Для переноса мира доступны только стабильные сборки.','World transfers require a stable build.')}</p>`:''}`};
+  const recommended=tr('Рекомендуем','Recommended');
+  const format=date=>date.split('-').reverse().join('.');
+  let rows=[],selected='',token=0,offline=false;
+  const valid=run=>details.isConnected&&details.open&&run===token;
+  function paint(){
+    if(!rows.length)return;
+    const text=query.value.toLowerCase().trim();
+    const matches=rows.filter(v=>(!filter.value||v.category===filter.value)&&
+      [v.id,v.date,format(v.date),v.category].some(s=>s.toLowerCase().includes(text)));
+    count.textContent=(offline?tr('Из кеша · ','Cached · '):'')+tr('Найдено ','Matches ')+matches.length+' / '+rows.length;
+    list.innerHTML=matches.map(v=>`<button type="button" class="vh-row" data-vh-id="${esc(v.id)}" aria-pressed="${selected===v.id}">
+      <span>${esc(v.id)}${v.recommended?`<small title="${tr('Последний стабильный релиз Mojang','Latest stable Mojang release')}">${recommended}</small>`:''}</span>
+      <span>${esc(v.category)}</span><time datetime="${esc(v.date)}">${format(v.date)}</time></button>`).join('')||
+      `<p>${tr('Совпадений нет','No matches')}</p>`;
+    list.scrollTop=0;
+    if(!matches.some(v=>v.id===selected)){++token;selected='';hint()}
+  }
+  async function load(force=false){
+    const run=++token;
+    rows=[];selected='';query.disabled=filter.disabled=true;
+    count.textContent='';list.innerHTML=wait(tr('Загружаем каталог Mojang…','Loading Mojang catalogue…'));hint();
+    try{
+      const data=await request('wizardMeta',{history:true,force});
+      if(!valid(run))return;
+      rows=data.history;offline=data.offline;
+      query.disabled=filter.disabled=false;
+      paint();
+    }catch(error){if(valid(run))list.innerHTML=note(error.message,'warn')}
+  }
+  async function preview(row,manualContact=''){
+    const run=++token;
+    selected=row.id;
+    for(const button of list.querySelectorAll('[data-vh-id]'))button.setAttribute('aria-pressed',String(button.dataset.vhId===selected));
+    info.innerHTML=`<strong>Minecraft ${esc(row.id)}</strong><p>${esc(row.category)} · ${format(row.date)}</p><div class="vh-check"></div>`;
+    const target=get('.vh-check');
+    target.innerHTML=wait(tr('Проверяем сервер Mojang…','Checking Mojang server…'));
+    if(matchMedia('(max-width:680px)').matches)info.scrollIntoView({block:'nearest'});
+    try{
+      const detail=await request('wizardMeta',{history:true,version:row.id});
+      if(!valid(run))return;
+      if(!detail.available){
+        const issues={
+          missing:tr('В манифесте Mojang нет серверного файла для этой версии. Доступен только просмотр.','Mojang lists no server file for this version. Browse only.'),
+          unverified:tr('Источник серверного файла не прошёл проверку.','Server download could not be verified.'),
+          java:tr('Не удалось определить поддерживаемую Java.','No supported Java runtime identified.'),
+          format:tr('Панель не поддерживает установку этой версии.','Installation of this version is unsupported.')
+        };
+        target.innerHTML=note(issues[detail.reason]||issues.format,'warn');return;
+      }
+      if(stableOnly&&row.category!=='Release'){
+        target.innerHTML=note(tr('Экспериментальная версия. Для неё создайте отдельный сервер, чтобы защитить текущий мир.','Experimental version. Create a separate server to protect the current world.'),'warn');return;
+      }
+      const paper=manualContact||contact();
+      const names=cores.filter(id=>detail.candidates.includes(id));
+      const needsContact=names.some(id=>['Paper','Folia'].includes(id));
+      const queue=names.filter(id=>paper||!['Paper','Folia'].includes(id));
+      target.innerHTML=`<div class="vh-choices"></div><div class="vh-progress"></div>
+        ${needsContact?`<details class="vh-contact" ${manualContact?'open':''}><summary>PaperMC · ${tr('указать контакт','provide contact')}</summary>
+          <label class="stack">${tr('Публичный адрес для запросов PaperMC','Public contact for PaperMC requests')}<input maxlength="140" placeholder="E-mail / HTTPS URL" value="${esc(paper)}"></label>
+          <button type="button" class="soft">${tr('Проверить с PaperMC','Check with PaperMC')}</button></details>`:''}
+          <div class="vh-errors"></div>`;
+      const choices=get('.vh-choices'),progress=get('.vh-progress'),errors=get('.vh-errors');
+      const more=get('.vh-contact button');
+      if(more)more.onclick=()=>{const value=get('.vh-contact input').value.trim();if(value)preview(row,value);else get('.vh-contact input').focus()};
+      const failed=[];
+      let cached=detail.offline;
+      for(const core of queue){
+        if(!valid(run))return;
+        progress.innerHTML=wait(tr('Проверяем ','Checking ')+core+'…');
+        try{
+          const checked=await request('wizardBuilds',{probe:true,core,version:row.id,template,stableOnly,contact:['Paper','Folia'].includes(core)?paper:''});
+          if(!valid(run))return;
+          if(!checked.supported)continue;
+          cached ||= checked.offline;
+          const item=document.createElement('button');
+          item.type='button';item.className='soft';item.dataset.vhCore=core;
+          item.innerHTML=`<span>${esc(core)}${checked.beta?' · '+tr('Тест','Preview'):''}</span><small>Java ${checked.major}</small>${icon('right',14)}`;
+          item.onclick=()=>{
+            if(!valid(run)||blocked())return;
+            details.open=false;
+            select(core,row.id,checked.beta,paper);
+          };
+          choices.append(item);
+        }catch(e){if(!valid(run))return;failed.push(core+' · '+e.message)}
+      }
+      if(!valid(run))return;
+      progress.textContent=(cached?tr('Из кеша · ','Cached · '):'')+(choices.childElementCount?
+        tr('Выберите ядро для этой версии.','Select an engine for this version.'):
+        tr('Совместимых сборок не найдено.','No compatible builds found.'));
+      if(failed.length)errors.innerHTML=`<details><summary>${tr('Не удалось проверить','Could not check')} · ${failed.length}</summary>${failed.map(text=>`<p>${esc(text)}</p>`).join('')}</details>`;
+    }catch(error){if(valid(run))target.innerHTML=note(error.message,'warn')}
+  }
+  details.ontoggle=()=>{
+    if(!details.open){++token;selected='';return}
+    if(rows.length)paint();else load();
+  };
+  filter.onchange=query.oninput=paint;
+  host.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&e.target.matches('input')){
+      e.preventDefault();
+      if(e.target!==query)get('.vh-contact button')?.click();
+    }
+  });
+  get('[data-vh-reload]').onclick=()=>load(true);
+  list.onclick=e=>{
+    const button=e.target.closest('[data-vh-id]');if(!button||blocked())return;
+    const row=rows.find(v=>v.id===button.dataset.vhId);if(row)preview(row);
+  };
+}
+window.EngineUI={draw,engine,historyPicker,summary:id=>{
   const row=engine(id);if(!row)return '';
   return `<div class="eg-summary">${badge(row)}<div><strong>${row[0]}</strong><p>${tr(row[4],row[5])} · ${row[2]} ${tr('ГБ рекомендуется','GB recommended')}</p></div></div>`;
 }};

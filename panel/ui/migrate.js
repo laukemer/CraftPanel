@@ -34,8 +34,9 @@ window.renderMigration=async()=>{
     <dl class="mg-meta">${row(t('Ядро','Engine'),start)+row('Minecraft',version)+row(t('Сборка','Build'),info.build)+row('Java',st.major||'—')}</dl>
     ${contactField}
     <div data-mg="updates" role="status"></div>
-    ${info.block?note(info.block,'warn'):''}</div>`;
+    ${info.block?note(info.block,'warn'):st.legacy?note(t('BAT привязаны к Fabric 26.4. Переход сохранит исходную папку, проверит управляемую копию и переключит на неё эту запись. Выберите ту же сборку для перехода к настройкам Java и именованным мирам. Для возврата доступен откат.','The original BAT files require Fabric 26.4. The panel will keep that folder intact and switch this entry to a tested managed copy. Select the same build to enable Java settings and named worlds. Rollback is available.')):''}</div>`;
   const picker=`<div class="body">
+    <div data-mg="history"></div>
     <div class="mg-fields">${field('core',t('Ядро','Engine'))+field('version','Minecraft')+field('build',t('Сборка или загрузчик','Build or loader'))}</div>
     <div data-mg="details" role="status"></div>
     <div class="mg-action">${action('plan',changeWord,'layers','primary')}
@@ -56,7 +57,7 @@ window.renderMigration=async()=>{
   const toggle=locked=>{
     for(const el of area.querySelectorAll('button,select,input'))el.disabled=locked;
     if(!locked&&core){
-      control('plan').disabled=!build.value||(start===core.value&&version===game.value&&info.build===build.value);
+      control('plan').disabled=!build.value||(!st.legacy&&start===core.value&&version===game.value&&info.build===build.value);
       game.disabled=!game.value;
       build.disabled=!build.value;
     }
@@ -85,7 +86,7 @@ window.renderMigration=async()=>{
       }
     };
   };
-  const load=async(selected,force=false)=>{
+  const load=async(selected,force=false,exact=false)=>{
     if(!valid()||working)return false;
     const id=++serial;
     const kind=core.value;
@@ -98,7 +99,7 @@ window.renderMigration=async()=>{
     toggle(true);
     details.innerHTML=spinner(t('Получаю доступные версии…','Loading compatible versions…'));
     try{
-      const data=await request('wizardBuilds',{core:kind,version:selected,catalog:true,contact:paper(kind)?contact():'',force});
+      const data=await request('wizardBuilds',{core:kind,version:selected,catalog:!exact,contact:paper(kind)?contact():'',force});
       if(!valid()||id!==serial)return false;
       const games=data.versions.filter(v=>!v.includes('-')&&!data.experimental?.includes(v));
       const stable=data.builds.filter(v=>!v.beta);
@@ -127,7 +128,7 @@ window.renderMigration=async()=>{
       }
     }
   };
-  const stopText=()=>st.running?t('Подключённых игроков — ','Players online — ')+st.count+t('. Сервер сохранит мир и отключит игроков. ','. The server will save and disconnect players. '):'';
+  const stopText=()=>st.running?t('Подключённых игроков — ','Players online — ')+(st.count??t('неизвестно','unknown'))+t('. Сервер сохранит мир и отключит игроков. ','. The server will save and disconnect players. '):'';
   const plan=async title=>{
     if(!valid()||task||working)return;
     working=true;toggle(true);
@@ -140,9 +141,10 @@ window.renderMigration=async()=>{
       details.textContent=summary;
       const confirm={...data,proof:result.proof,confirm:'CHANGE',session:st.session,downgrade:result.down?'DOWNGRADE':''};
       const script=t('Создам ZIP и проверю новую копию рядом с исходной. При необходимости установлю Java. После проверки библиотека переключится на новую папку. Сервер останется остановленным.','A ZIP backup and sibling copy will be created. Java will be installed if needed. After a successful local start the library will use the new folder. The server will stay stopped.');
-      const warning=stopText()+script+' '+result.warnings.join(' ');
+      const risk=t('Смена ядра или версии может повредить сохранения. Создать проверенную резервную копию и продолжить?','Changing versions or engines may damage saved data. Create a verified backup and continue?');
+      const warning=stopText()+script+' '+result.warnings.join(' ')+' '+risk;
       const heading=`${start} ${version} → ${data.core} ${data.version} · ${data.build} · Java ${result.major}`;
-      ask(title+'?',heading+'. '+summary+'. '+warning,t('Подтвердить','Confirm'),()=>commit('migrateApply',confirm),!!st.running||result.down,result.down?'DOWNGRADE':'');
+      ask(title+'?',heading+'. '+summary+'. '+warning,t('Создать копию и перейти','Back up and switch'),()=>commit('migrateApply',confirm),true,result.down?'DOWNGRADE':'');
     }catch(e){if(valid())details.innerHTML=note(e.message,'warn')}
     finally{working=false;if(valid())toggle(false)}
   };
@@ -165,6 +167,15 @@ window.renderMigration=async()=>{
   if(core){
     core.innerHTML=choices(info.cores);
     core.value=start;
+    EngineUI.historyPicker(find('history'),{
+      cores:info.cores,stableOnly:true,contact,blocked:()=>working||core.disabled,
+      select:(engine,target,_,address)=>{
+        core.value=engine;
+        if(paper(engine))find('contact').value=address;
+        load(target,false,true);
+        find('history').querySelector('summary').focus();
+      }
+    });
     core.onchange=()=>load(game.value||version);
     game.onchange=()=>load(game.value);
     build.onchange=()=>toggle(false);

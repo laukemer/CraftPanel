@@ -40,7 +40,7 @@ window.drawTerrain=series;
 function templates(){
   setView(0,`<div class="wz-gallery">${meta.templates.map((t,i)=>`<button type="button" class="wz-cover" data-wz="template" data-i="${i}">
     <canvas aria-hidden="true"></canvas><div class="wz-cardinfo"><strong>${esc(dict(texts[i][0],t.title))}</strong><p>${esc(dict(texts[i][1],t.desc))}</p>
-    <span>${i?esc(t.core):meta.cores.length+' '+dict('engines','ядер')} · ${t.heap} ${dict('GB','ГБ')} · ${t.versions?esc(t.versions.join(', ')):'1.18.2+'}</span>
+    <span>${i?esc(t.core):meta.cores.length+' '+dict('engines','ядер')} · ${t.heap} ${dict('GB','ГБ')} · ${t.versions?esc(t.versions.join(', ')):t.core==='Vanilla'?'1.2.5+':'1.18.2+'}</span>
     <small>${esc([...(t.projects||[]),t.pack].filter(Boolean).join(' + ')||dict('No add-ons','Без дополнений'))}</small></div></button>`).join('')}</div>`);
   $$('.wz-cover canvas').forEach(series);
 }
@@ -72,6 +72,7 @@ function serverForm(){
     <div class="fields">${field('name','Название','text','required maxlength="60"')}<label class="stack">Папка сервера${a('folder',data.path||'Выберите пустую папку','folder','wz-folder')}</label></div>
     <div id="paperContact" hidden>${field('contact','Публичный контакт для PaperMC','text','maxlength="140" placeholder="https://…"')}<p>${dict('PaperMC requires a public URL or email in download requests.','Для запросов в PaperMC укажите публичный сайт или почту. Контакт не сохраняется.')}</p></div>
     <section class="eg-versions" aria-label="Minecraft">
+      ${unlocked&&!custom?'<div id="egHistory"></div>':''}
       <div class="eg-tools" ${unlocked?'':'hidden'}>
         <label class="search">${icon('search',15)}<input id="egQuery" type="search" autocomplete="off" placeholder="${dict('Find a version','Поиск версии')}" aria-label="${dict('Find a version','Поиск версии')}"></label>
         ${a('latest',dict('Latest stable','Последняя стабильная'),'','soft')}
@@ -92,10 +93,10 @@ function serverForm(){
     ${custom?note('Запускайте только доверенный файл. JAR получает права вашей учётной записи Windows.','warn'):''}
     <div class="fields">${number('heap','Оперативная память, ГБ',1,128)}${number('port','Порт сервера',1024,65535)}
     ${select('connection','Подключение',{local:'Только этот компьютер',lan:'LAN · все интерфейсы',playit:'Playit · настроить после установки',direct:'Прямое · ручной проброс'})}</div>
-    <details><summary>Параметры запуска</summary><div class="fields">${number('minHeap','Начальная память, ГБ · 0 авто',0,128)+number('cpu','Потоки · 0 авто',0,128)+select('gc','Сборщик мусора',{auto:'Авто',g1:'G1',zgc:'ZGC'})}</div></details>
+    <details><summary>Параметры запуска</summary><div class="fields">${number('minHeap','Начальная память, ГБ · 0 авто',0,128)}</div></details>
     <label class="stack" id="backends" hidden>Внутренние порты серверов через запятую<input name="targets" value="${esc(data.targets||'25566')}"></label><p>При выборе LAN или прямого подключения сервер будет слушать все сетевые интерфейсы. Проверка аккаунтов останется включённой.</p>
     <div class="wz-java">${icon('chip')}<span>Java будет подобрана по версии Minecraft и ядру. Перед установкой вы сможете проверить выбор.</span></div></form>`),'Проверить сборку');
-  const changed=id=>{
+  const changed=(id,exactGame)=>{
     const changed=id!==data.core;
     catalog=null;serial++;
     clearTimeout(contactTimer);
@@ -111,8 +112,22 @@ function serverForm(){
       const saved=localStorage.getItem(engineMemory(id));
       data.version=saved|| (chosenVersion?data.version:'');
     }
-    refreshBuilds();
+    if(exactGame){
+      data.version=exactGame;data.pickedBuild='';data.allowBeta=false;chosenVersion=true;
+      if(!data.experimental)localStorage.setItem(engineMemory(id),exactGame);
+    }
+    refreshBuilds(false,!!exactGame);
   };
+  EngineUI.historyPicker($('#egHistory'),{
+    cores:engineGrid?meta.cores:[data.core],template:choice.id,contact:()=>$('[name=contact]').value.trim(),
+    select:(id,game,preview,contact)=>{
+      data.experimental=preview;$('#egExperimental').checked=preview;
+      if(paperContact(id))$('[name=contact]').value=contact;
+      if(engineGrid)EngineUI.draw(id,changed,custom);
+      changed(id,game);
+      $('#egHistory details>summary').focus();
+    }
+  });
   if(engineGrid)EngineUI.draw(data.core,changed,custom);
   $('[name=core]').onchange=e=>{
     const button=$('[data-engine="'+e.target.value+'"]');
@@ -141,7 +156,7 @@ function serverForm(){
 function selectGame(version){
   if(!version)return;
   data.version=version;data.pickedBuild='';data.allowBeta=false;chosenVersion=true;
-  if(!lockedVersion()&&!version.includes('-'))localStorage.setItem(engineMemory(data.core),version);
+  if(!lockedVersion()&&!catalog?.experimental.includes(version))localStorage.setItem(engineMemory(data.core),version);
   refreshBuilds();
 }
 function renderGames(){
@@ -159,7 +174,7 @@ function renderGames(){
   game.disabled=lockedVersion()||!matches.length;
   $('[data-wz=next]').disabled=hidden||!catalog.ready;
 }
-async function refreshBuilds(force=false){
+async function refreshBuilds(force=false,exact=false){
   const pick=$('[name=pickedBuild]'),game=$('[name=version]'),latest=$('[data-wz=latest]'),next=$('[data-wz=next]');
   const status=$('#egStatus'),help=$('#engineHelp'),query=$('#egQuery');
   const sid=++serial,contact=$('[name=contact]').value.trim(),core=data.core;
@@ -179,7 +194,7 @@ async function refreshBuilds(force=false){
       reply={versions:meta.versions,latest:meta.versions[0],offline:meta.offline,experimental:[],builds:[]};
       reply.version=reply.versions.includes(data.version)?data.version:reply.latest;
     }else{
-      reply=await request('wizardBuilds',{core,version:data.version,contact,template:choice.id,force,catalog:!fixed,experimental:!!data.experimental});
+      reply=await request('wizardBuilds',{core,version:data.version,contact,template:choice.id,force,catalog:!fixed&&!exact,experimental:!!data.experimental});
     }
     if(!game.isConnected||sid!==serial)return;
     data.version=reply.version;
@@ -208,7 +223,7 @@ async function refreshBuilds(force=false){
     const warnings=[];
     if(!catalog.ready)warnings.push(pinned?dict('Required loader is not available.','Требуемый загрузчик недоступен.'):dict('Only preview builds are available. Enable experimental versions.','Для этой версии доступны только тестовые сборки. Включите «Экспериментальные».'));
     if(core==='Bedrock')warnings.push(dict('Choose LAN or a direct connection.','Выберите LAN или прямое подключение.'));
-    if(/^1\.(?:[7-9]|1[0-7])(?:\.|$)/.test(data.version))warnings.push(dict('Legacy version. Check compatibility and security before exposing it to the Internet.','Архивная версия. Перед открытием доступа проверьте безопасность и совместимость.'));
+    if(/^1\.(?:[0-9]|1[0-7])(?:\.|$| )/.test(data.version))warnings.push(dict('Legacy version. Check compatibility and security before exposing it to the Internet.','Архивная версия. Перед открытием доступа проверьте безопасность и совместимость.'));
     if(reply.offline)warnings.push(dict('Source unavailable. A live check is required for installation.','Источник недоступен. Перед установкой потребуется проверка по сети.'));
     help.innerHTML=warnings.map(x=>note(x,'warn')).join('');
   }catch(e){
@@ -230,6 +245,20 @@ function gameForm(){
     ${number('view','Дальность прорисовки',3,32)}${number('sim','Дальность симуляции',3,32)}
     ${toggle('hardcore','Хардкор')+toggle('pvp','PvP')+toggle('whitelist','Белый список')+toggle('structures','Генерировать структуры',!!choice.pack)}</div>
     <details><summary>Дополнительные параметры</summary><div class="fields">${field('motd','Описание сервера','text','maxlength="128"')+number('opLevel','Уровень оператора',1,4)+number('idle','Отключать за простой, мин · 0 выкл.',0,10080)+toggle('flight','Разрешить полёт')+toggle('hidden','Скрывать имена игроков')+toggle('forceMode','Задавать режим при входе')}</div></details></form>`),'Продолжить');
+  const features=data.features||{};
+  for(const key of ['game','world']){
+    const field=$('[name='+key+']');
+    for(const entry of [...field.options])if(features[entry.value]===false)entry.remove();
+    if(!field.value)field.selectedIndex=0;
+  }
+  for(const key of ['sim','spawn','opLevel','idle','forceMode','hidden']){
+    if(features[key==='sim'?'simulation':key]===false){
+      const field=$('[name='+key+']');field.disabled=true;field.closest('label').hidden=true;
+    }
+  }
+  if(features.maxView){
+    const view=$('[name=view]');view.max=features.maxView;view.value=Math.min(features.maxView,+view.value);
+  }
   if(choice.pack)$('[name=spawn]').disabled=true;
   const hard=()=>{const h=$('[name=hardcore]').checked;for(const key of ['game','diff']){const el=$('[name='+key+']');if(h)el.value=key==='game'?'survival':'hard';el.disabled=h}};
   $('[name=hardcore]').onchange=hard;hard();
@@ -241,13 +270,25 @@ function confirmForm(){
     <div class="facts">${facts([['Minecraft',data.version],[data.core,data.build],['Память',data.heap+' '+dict('GB','ГБ')],['Порт',data.port]])}</div>
     <p>${esc([data.core,...(t.projects||[]),t.pack].filter(Boolean).join(' + '))}</p>
     ${data.runtimes?.length?select('major','Совместимая версия Java',Object.fromEntries(data.runtimes.map(r=>[r.major,'Java '+r.major+' · '+(r.installed?dict('Installed','Установлена'):'Eclipse Temurin')]))):note('Для этого ядра Java не требуется.')}
+    ${data.runtimes?.length?`<details><summary>Параметры Java</summary><div class="fields">${number('cpu','Потоки · 0 авто',0,128)+select('gc','Сборщик мусора',{auto:'Авто',g1:'G1',zgc:'ZGC'})}</div></details>`:''}
     <div id="javaInstall">${toggle('installJava','Скачать Java для этого сервера')}</div>${data.beta?toggle('allowBeta',data.jarPath?'Доверяю выбранному файлу':'Разрешить бета-версию ядра'):''}
     ${a('eula','Открыть Minecraft EULA','link','soft')}
     ${toggle('eula','Я принимаю Minecraft EULA для этого сервера')}
     </form>`),'Установить');
   const rt=$('[name=major]');
   if(rt)rt.value=String(data.major);
-  const check=()=>{data.installed=!rt||!!data.runtimes.find(x=>x.major===+rt.value)?.installed;$('#javaInstall').hidden=data.installed};
+  const check=()=>{
+    data.installed=!rt||!!data.runtimes.find(x=>x.major===+rt.value)?.installed;
+    $('#javaInstall').hidden=data.installed;
+    if(!rt){data.cpu=0;data.gc='auto';return}
+    const cpu=$('[name=cpu]'),gc=$('[name=gc]');
+    cpu.disabled=+rt.value<11;
+    if(cpu.disabled)cpu.value='0';
+    cpu.title=cpu.disabled?'Доступно с Java 11':'';
+    const z=gc.querySelector('[value=zgc]');
+    z.disabled=z.hidden=+rt.value<16;
+    if(z.disabled&&gc.value==='zgc')gc.value='auto';
+  };
   if(rt)rt.onchange=check;check();
 }
 function readForm(){
@@ -312,7 +353,7 @@ async function handle(e){
       const checked=await request('wizardCheck',{version:data.version,core:data.core,contact:data.contact,jarPath:data.jarPath,pickedBuild:data.loaderBuild||data.pickedBuild});
       if(page==='wizard'&&b.isConnected&&pending===serial){Object.assign(data,checked);gameForm()}
     }else if(screen===2){
-      if(data.sim>data.view)throw Error(dict('Simulation exceeds render distance.','Симуляция не должна превышать дальность прорисовки.'));
+      if(data.features?.simulation!==false&&data.sim>data.view)throw Error(dict('Simulation exceeds render distance.','Симуляция не должна превышать дальность прорисовки.'));
       confirmForm();
     }else await create();
   }catch(err){

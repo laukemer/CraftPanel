@@ -1,4 +1,5 @@
 ﻿$Utf=[Text.UTF8Encoding]::new($false)
+. "$PSScriptRoot\VersionHistory.ps1"
 $PanelVersion=[IO.File]::ReadAllText("$PSScriptRoot\version.txt").Trim()
 $ServiceHome=Join-Path $env:LOCALAPPDATA 'CraftPanel'
 $RegistryPath=Join-Path $ServiceHome 'servers'
@@ -95,8 +96,8 @@ function Read-JarInfo($path) {
     return $out
 }
 function Get-RequiredJava([string]$mc) {
-    if($mc -notmatch '^\d+\.\d+(?:\.\d+)?$'){ throw 'Уточните номер релиза Minecraft.' }
-    $n=[version]$mc
+    if($mc -cnotmatch $script:EngineGameId){ throw 'Уточните номер релиза Minecraft.' }
+    $n=Get-GameBaseline $mc
     if($n.Major -ge 26){return 25}
     if($n -ge [version]'1.20.5'){return 21}
     if($n -ge [version]'1.18'){return 17}
@@ -181,7 +182,7 @@ function Inspect-Server([string]$path,$proposal) {
         if($hit){$v=$hit.Matches[0].Groups[1].Value+$hit.Matches[0].Groups[2].Value}
     }
     $allowed='Vanilla','CraftBukkit','Spigot','Paper','Purpur','Pufferfish','Folia','Leaves','Fabric','Quilt','Forge','NeoForge','Sponge','Mohist','Arclight','Magma','Banner','Velocity','BungeeCord','Waterfall','Bedrock','PocketMine-MP','PowerNukkitX','Bukkit'
-    if($engine -and $engine.core -in $allowed -and $engine.game -match '^\d+\.\d+(?:\.\d+)?(?:-(?:snapshot|pre|rc)-?\d{1,3})?$'){
+    if($engine -and $engine.core -in $allowed -and $engine.game -cmatch $script:EngineGameId){
         $core=$engine.core;$v=$engine.game;$heap=[int]$engine.heap
     }
     if($proposal.core){$core=[string]$proposal.core}
@@ -189,7 +190,10 @@ function Inspect-Server([string]$path,$proposal) {
     if(!$core){$core='Vanilla'}
     if($proposal.version){if($proposal.version -ne $v){$required=0};$v=$proposal.version}
     if($legacy){$core='Fabric';$v='26.4';$jar='fabric-server-launch.jar';$argFile='';$heap=6;$required=25}
-    if(!$required -and $v -match '^\d+\.\d+(?:\.\d+)?(?:-(?:snapshot|pre|rc)-?\d{1,3})?$'){$required=Get-RequiredJava ($v -replace '-.+$','')}
+    if(!$required -and $v -cmatch $script:EngineGameId){
+        if($engine.game -ceq $v -and $engine.core -ceq $core -and $engine.minimumJava -in 8..99){$required=[int]$engine.minimumJava}
+        else{$required=Get-RequiredJava $v}
+    }
     if ($core -in 'Paper','Purpur' -and $v -match '^1\.2\d(?:\.\d+)?$'){$required=[math]::Max([int]$required,21)}
     if(!$legacy -and $core -in 'Velocity','BungeeCord','Waterfall','PowerNukkitX'){$required=25}
     if(!$legacy -and $core -in 'Bedrock','PocketMine-MP'){$required=0}

@@ -13,11 +13,11 @@ const options=(items,current)=>Object.entries(items).map(([v,t])=>`<option value
 const openBtn=(name='',title='Папка сервера')=>btn('open',title,'folder','soft','',`data-name="${name}"`);
 const note=(text,kind='')=>`<div class="note ${kind}">${icon(kind==='warn'?'warning':'shield',17)}<span>${esc(text)}</span></div>`;
 const card=(title,body,tools='',cls='')=>`<article class="card ${cls}"><div class="cardhead"><h2>${title}</h2>${tools}</div>${body}</article>`;
-const modes={PERFORMANCE:'Performance',BALANCED:'Balanced',ULTRA_DISTANCE:'Ultra Distance',LOCAL:'Локальный'};
+const modes={PERFORMANCE:'Performance',BALANCED:'Balanced',ULTRA_DISTANCE:'Ultra Distance',LOCAL:'Локальный',TUNED:'Панель',TUNED_LOCAL:'Панель · локально'};
 const pages={
   migrate:['Версия и ядро','layers'],updates:['Обновления','download'],about:['О программе','shield'],
   library:['Мои серверы','server'],wizard:['Создать сервер','plus'],home:['Обзор','board'],console:['Консоль','console'],players:['Игроки','users'],items:['Предметы','box'],logs:['Журналы','file'],content:['Каталог','download'],
-  settings:['Настройки','settings'],world:['Управление миром','globe'],copies:['Резервные копии','backup'],mods:['Моды','box'],network:['Сеть и подключение','tower'],files:['Файлы','folder'],automation:['Задачи','time']
+  settings:['Настройки','settings'],world:['Управление миром','globe'],seeds:['Каталог сидов','terrain'],copies:['Резервные копии','backup'],mods:['Моды','box'],network:['Сеть и подключение','tower'],files:['Файлы','folder'],automation:['Задачи','time']
 };
 const pending=new Map(),historyCmd=[];
 let seq=0,st,cat,schema,page='library',inFlight,task='',toastTimer,historyPos=0,modalAction=null;
@@ -97,19 +97,21 @@ function operatorWarning(){return st.props['online-mode']==='false'?'Прове�
 function power(op){
   if(op==='start'&&!st.eula&&!st.legacy)return licenseDialog();
   if(op==='start'&&!st.canStart&&!st.legacy)return getJava();
-  if(op==='start')return run('Запуск сервера…','start',{mode:selected==='LOCAL'?'BALANCED':selected,local:selected==='LOCAL'});
+  if(op==='start')return run('Запуск сервера…','start',{mode:selected==='LOCAL'?'BALANCED':selected==='TUNED_LOCAL'?'TUNED':selected,local:['LOCAL','TUNED_LOCAL'].includes(selected)});
   const restart=op==='restart',confirm=st.session;
-  ask(restart?'Перезапустить сервер?':'Остановить сервер?',`Игроков в сети — ${st.count}. Сервер сохранит мир и отключит игроков.${restart?' Затем он запустится с текущим профилем.':''}`,
+  const impact=st.count==null?serverText('Игроков в сети — неизвестно. Сервер сохранит мир и отключит игроков.','Player count unknown. The server will save and disconnect all players.'):
+    `Игроков в сети — ${st.count}. Сервер сохранит мир и отключит игроков.`;
+  ask(restart?'Перезапустить сервер?':'Остановить сервер?',impact+(restart?serverText(' Затем он запустится с текущим профилем.',' It will restart with the current profile.'):''),
     restart?'Перезапустить':'Сохранить и остановить',()=>run(restart?'Сохранение и перезапуск…':'Сохранение мира и остановка…',op,{confirm}),!restart);
 }
 function navMarkup(){
-  return Object.entries(pages).filter(([k])=>!['wizard','updates','about'].includes(k)&&(k!=='migrate'||isProxy(st?.core)||isUdpCore(st?.core))&&(st||k==='library')&&(k!=='mods'||st.legacy)&&(!(isProxy(st?.core)||isUdpCore(st?.core))||!['players','items','world','settings','content'].includes(k))).map(([k,[text,i]])=>(k==='home'?'<small>Сервер</small>':k==='settings'?'<small>Управление</small>':'')+
+  return Object.entries(pages).filter(([k])=>!['wizard','updates','about'].includes(k)&&(k!=='migrate'||isProxy(st?.core)||isUdpCore(st?.core))&&(st||k==='library')&&(k!=='mods'||st.legacy)&&(!(isProxy(st?.core)||isUdpCore(st?.core))||!['players','items','world','seeds','settings','content'].includes(k))).map(([k,[text,i]])=>(k==='home'?'<small>Сервер</small>':k==='settings'?'<small>Управление</small>':'')+
     `<button type="button" data-page="${k}" title="${text}" aria-label="${text}" aria-current="${k===page?'page':'false'}">${icon(i,19)}<span>${k==='world'?'Мир':k==='network'?'Сеть':text}</span>${k==='players'?'<b id="navcount">0</b>':''}</button>`).join('');
 }
 function statusText(){return st.ready?'В сети':st.running?(st.managed?'Запускается':'Нет связи'):st.busy?'Обслуживание':'Остановлен'}
 function updateStatus(){
-  const local=st.address.startsWith('127.')||(!st.running&&selected==='LOCAL');
-  if($('#navcount'))$('#navcount').textContent=st.running&&!st.ready?'—':st.count;
+  const local=st.address.startsWith('127.')||(!st.running&&['LOCAL','TUNED_LOCAL'].includes(selected));
+  if($('#navcount'))$('#navcount').textContent=st.count??'—';
   replace($('#connection'),`<div class="connect">${icon(local?'server':'tower',19)}<div><strong>${st.legacy?(local?'Этот компьютер':'Radmin VPN'):esc(st.core)}</strong><span>${st.legacy?(local?'Локальный режим':'Частная сеть'):'Minecraft '+esc(st.version)}</span></div><i class="dot ${local?'':'green'}"></i></div>`);
   replace($('#notice'),st.message?note(st.message,'warn'):'');
   trackSample();
@@ -127,7 +129,7 @@ function poll(){
   inFlight=request('state').then(data=>{
     if(previous!==activeId||page==='library'||page==='wizard')return;
     st=data;
-    if(st.running && Object.hasOwn(modes,st.mode))selected=st.address.startsWith('127.')&&st.mode==='BALANCED'?'LOCAL':st.mode;
+    if(st.running && Object.hasOwn(modes,st.mode))selected=st.address.startsWith('127.')?({BALANCED:'LOCAL',TUNED:'TUNED_LOCAL'}[st.mode]||st.mode):st.mode;
 
     updateStatus();
   }).catch(e=>{replace($('#notice'),note(e.message,'warn'))}).finally(()=>inFlight=null);
@@ -178,6 +180,7 @@ function renderPage(){
   } else if (page==='items'){window.renderItems(box,recipient);recipient=''}
   else if(page==='migrate')window.renderMigration();
   else if(['updates','about'].includes(page))window.renderAppSettings();
+  else if (page==='seeds')window.renderSeeds(box);
   else if (page==='content')window.renderContent(box);
   else if(page==='network')window.renderNetwork(box);
   else if(page==='files')renderFiles(box);
@@ -190,29 +193,33 @@ function metric(title,value,hint,i,c){
   return `<article class="metric"><div class="metricIcon ${c}">${icon(i,21)}</div><div><span>${title}</span><strong>${value} <em>${hint}</em></strong></div></article>`;
 }
 function updateHome(){
-  const p=st.props,profile=st.legacy?st.profiles[selected==='LOCAL'?'BALANCED':selected]:{Heap:st.heap,View:Number(p['view-distance'])};
+  const launchModes=modeChoices(st);
+  if(!Object.hasOwn(launchModes,selected))selected=selected==='TUNED_LOCAL'?'LOCAL':'PERFORMANCE';
+  const p=st.props,profile=st.legacy?(selected.startsWith('TUNED')?st.tuning.values:st.profiles[selected==='LOCAL'?'BALANCED':selected]):{Heap:st.heap,View:Number(p['view-distance'])};
   const title=st.title||p.motd?.split('|')[0].replace(/\u00a7[a-z0-9]/gi,'').trim()||'Minecraft';
   $('#title').textContent=title;$('#title').title=title;
   replace($('#status'),`<span class="pill ${st.ready?'on':st.running||st.busy?'wait':''}"><i class="dot"></i>${statusText()}</span>`);
   const special=isProxy(st.core)||isUdpCore(st.core);
   $('.rosterCard').hidden=special;$('.overviewGrid').classList.toggle('cp-wide',special);
   replace($('#hard'),special?(isProxy(st.core)?'Прокси':'Bedrock'):p.hardcore==='true'?icon('heart',14)+'Хардкор':esc(translate(p.gamemode)));
-  const addr=st.legacy&&selected==='LOCAL'&&!st.running?'127.0.0.1:'+st.address.split(':').pop():st.address;
+  const addr=st.legacy&&['LOCAL','TUNED_LOCAL'].includes(selected)&&!st.running?'127.0.0.1:'+st.address.split(':').pop():st.address;
   const address=$('.address');address.dataset.text=addr;
   replace(address,icon('link',15)+esc(addr)+icon('copy',14));
-  const modeKey=st.running?st.session:'off'+st.canStart+st.eula;
+  const modeKey=(st.running?st.session:'off'+st.canStart+st.eula)+st.tuning?.name+st.heap+st.major;
   if($('#power').dataset.key!==modeKey){
     $('#power').dataset.key=modeKey;
     $('#power').innerHTML=st.running?
       btn('stop','Остановить','stop','danger','active')+btn('restart','Перезапустить','refresh','glass','ready'):
-      btn('start',!st.canStart&&!st.legacy?'Установить Java':'Запустить','play','primary','launch')+(!st.legacy?(st.major?btn('heap',st.heap+' ГБ · Java '+st.major,'chip','glass','off'):''):`<label class="mode">${icon('bolt',16)}<select id="mode" data-rule="launch" aria-label="Профиль запуска">${options(modes,selected)}</select>${icon('chevron',16)}</label>`);
+      btn('start',!st.canStart&&!st.legacy?'Установить Java':'Запустить','play','primary','launch')+(!st.legacy?(st.major?btn('heap',st.heap+' ГБ · Java '+st.major,'chip','glass','off'):''):`<label class="mode">${icon('bolt',16)}<select id="mode" data-rule="launch" aria-label="Профиль запуска">${options(launchModes,selected)}</select>${icon('chevron',16)}</label>`);
   }
   if(st.running&&!$('.cp-charts'))renderCharts($('#page'));
   if(!st.running)$('.cp-charts')?.remove();
+  if(st.canTune&&!$('#power [data-act="performance"]'))$('#power').insertAdjacentHTML('beforeend',btn('performance',st.legacy?'Режимы':modeTitle(st.tuning?.name)||'Режимы','bolt','glass','free'));
   if(st.canUpdate&&!$('#power [data-act="engine"]'))$('#power').insertAdjacentHTML('beforeend',btn('engine','Ядро','layers','glass','off'));
-  replace($('#metrics'),metric('Игроки онлайн',special?'—':st.running&&!st.ready?'—':st.count,special?'':'/ '+st.max,'users','mint')+
-    (st.running?metric(st.major?'Память Java':'Память',gb(st.ram),'ГБ','chip','blue'):metric('Лимит памяти',profile.Heap,'ГБ','chip','blue'))+
-    (st.running?metric('Нагрузка CPU',st.cpu===null?'—':num(st.cpu,1),'%','pulse','amber'):metric('Дальность',profile.View||'—',profile.View?'чанк'+plural(profile.View):'','layers','amber'))+
+  const online=st.count==null?serverText('Неизвестно','Unknown'):'/ '+st.max;
+  replace($('#metrics'),metric('Игроки онлайн',special?'—':st.count??'',special?'':online,'users','mint')+
+    (st.running?metric(st.major?'Память Java':'Память',gb(st.ram),'ГБ','chip','blue'):metric('Лимит памяти',Number(profile.Heap),'ГБ','chip','blue'))+
+    (st.running?metric('Нагрузка CPU',st.cpu===null?'—':num(st.cpu,1),'%','pulse','amber'):metric('Дальность',Number(profile.View)||'—',profile.View?'чанк'+plural(profile.View):'','layers','amber'))+
     (st.running?metric('Время работы',clock(st.uptime),'','time','peach'):metric('Свободно',gb(st.free),'ГБ','disk','peach')));
   updateConsole();
   const names=allNames().slice(0,4);
@@ -289,15 +296,19 @@ function playerRow(name,small=false){
   return `<button type="button" class="user" data-act="user" data-name="${esc(name)}">
     ${avatar(name)}<strong>${esc(name)}</strong>${op?'<small class="tag">OP</small>':''}
     ${!small&&st.whitelist.includes(name)?'<small class="tag">Белый список</small>':''}
-    <span class="presence ${ban?'red':on?'green':''}"><i class="dot"></i>${ban?'Бан':on?'В игре':st.count>st.online.length?'Нет данных':'Не в сети'}</span>${icon(small?'more':'right',17)}</button>`;
+    <span class="presence ${ban?'red':on?'green':''}"><i class="dot"></i>${ban?'Бан':on?'В игре':st.count==null||st.count>st.online.length?'Нет данных':'Не в сети'}</span>${icon(small?'more':'right',17)}</button>`;
 }
 function updatePlayers(){
   if(!$('#playerList'))return;
   const mode=$('#playerFilter').value, term=$('#playerQuery').value.toLowerCase();
   const names=(mode==='all'?allNames():st[mode]).filter(n=>n.toLowerCase().includes(term));
-  replace($('#playerList'),names.map(n=>playerRow(n)).join('')||empty('Нет игроков по этому фильтру','users'));
-  $('#playerInfo').textContent=`${st.count} из ${st.max} в сети`;
-  replace($('#playerNote'),!st.ready?note('Список хранится на сервере. Для выполнения команд запустите сервер.'):st.count>st.online.length?note('Список онлайна неполный. Проверьте /list в консоли.','warn'):'');
+  replace($('#playerList'),names.map(n=>playerRow(n)).join('')||empty(mode==='online'&&st.count==null?serverText('Онлайн неизвестен','Online count unknown'):'Нет игроков по этому фильтру','users'));
+  $('#playerInfo').textContent=st.count==null?serverText('Онлайн неизвестен','Online count unknown'):`${st.count} из ${st.max} в сети`;
+  let msg='';
+  if(!st.ready)msg=note('Список хранится на сервере. Для выполнения команд запустите сервер.');
+  else if(st.count==null)msg=note(serverText('Сервер не сообщает число игроков. Проверьте /list в консоли.','The server does not report player counts. Check /list in the console.'),'warn');
+  else if(st.count>st.online.length)msg=note('Список онлайна неполный. Проверьте /list в консоли.','warn');
+  replace($('#playerNote'),msg);
 }
 function playerDialog(name=''){
   const ops={kick:'Исключить из игры',ban:'Заблокировать',pardon:'Снять блокировку',op:'Сделать оператором',deop:'Снять права оператора',add:'Добавить в белый список',remove:'Удалить из белого списка',mode:'Изменить игровой режим',tp:'Телепортировать',tell:'Личное сообщение',give:'Выдать предмет',clear:'Очистить инвентарь',heal:'Восстановить здоровье'};

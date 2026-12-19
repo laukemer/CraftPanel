@@ -17,7 +17,16 @@ function Get-MigrationBinary($entry) {
     $file=Join-Path $entry.path $name
     Test-WizardPath ([IO.Path]::GetDirectoryName($file))
     if(![IO.File]::Exists($file) -or ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)){throw 'Запускной файл отсутствует или заменён ссылкой.'}
-    return (Get-FileHash -LiteralPath $file).Hash
+    $digest=(Get-FileHash -LiteralPath $file).Hash
+    if($entry.legacy){
+        $vanilla=Join-Path $entry.path 'server.jar'
+        if($entry.jar -cne 'fabric-server-launch.jar' -or $entry.core -cne 'Fabric' -or $entry.version -cne '26.4' -or
+           $entry.argFile -or !(Test-Legacy $entry.path) -or ([IO.File]::GetAttributes($vanilla) -band [IO.FileAttributes]::ReparsePoint)){
+            throw 'Проверьте исходную установку Fabric и комплектную Java.'
+        }
+        $digest=Get-MigrationHash ($digest+':'+(Get-FileHash -LiteralPath $vanilla).Hash)
+    }
+    return $digest
 }
 function Get-MigrationBuild($descriptor) {
     if($descriptor.game -ceq $Version -and $descriptor.core -ceq $Core -and $descriptor.build){return [string]$descriptor.build}
@@ -38,8 +47,8 @@ function Get-MigrationInfo {
     $d=Read-MetaText "$Root\.craftpanel\engine.json"|ConvertFrom-Json
     $block=''
     $pack=Join-Path $Root '.craftpanel-content'
-    if($Server.legacy){$block='Исходные скрипты, моды и профили рассчитаны на Fabric 26.4. Для другой версии создайте отдельный сервер. Исходная папка защищена.'}
-    elseif($Version -match '-'){ $block='Для экспериментального мира автоматический переход недоступен. Используйте отдельную установку или откат.' }
+    if($Server.legacy -and (!(Test-Legacy $Root) -or $Core -cne 'Fabric' -or $Version -cne '26.4')){$block='Проверьте комплектность исходного сервера Fabric 26.4.'}
+    elseif($Version -cnotmatch $script:StableGameId -or $d.experimental){ $block='Для экспериментального мира автоматический переход недоступен. Используйте отдельную установку или откат.' }
     elseif($Core -notin $MigrationCores){$block='У этого ядра другой формат запуска или мира. Используйте отдельную установку.'}
     elseif([IO.Directory]::Exists($pack) -and ([IO.File]::GetAttributes($pack) -band [IO.FileAttributes]::ReparsePoint)){throw 'Каталог модпака является ссылкой.'}
     elseif([IO.File]::Exists("$pack\pack.json") -or [IO.File]::Exists("$Root\modrinth.index.json") -or [IO.File]::Exists("$Root\manifest.json") -or [IO.Directory]::Exists("$Root\kubejs")){$block='Версия модпака привязана к ядру и загрузчику. Обновляйте модпак целиком через раздел «Файлы».'}
@@ -67,7 +76,7 @@ function Get-MigrationUpdates($r) {
     if($latest -match '^\d+\.\d+(\.\d+){0,2}$' -and $Version -match '^\d+\.\d+(\.\d+){0,2}$' -and [version]$latest -gt [version]$Version -and $Core -notin $script:EngineProxy){
         $released=''
         if(!$choices.offline -and $Core -notin $script:EngineUDP){
-            $meta=Get-WizardVersions|Where-Object id -CEQ $latest|Select-Object -First 1
+            $meta=Get-WizardVersions -Archive|Where-Object id -CEQ $latest|Select-Object -First 1
             $released=[string]$meta.releaseTime
         }
         $advice=if($warn){$warn}else{'Проверьте совместимость мира, модов и плагинов перед обновлением Minecraft.'}
@@ -122,11 +131,60 @@ function Get-MigrationExtensions($r,$inventory) {
         "$name $digest"
     }
 }
+function Assert-LegacyWorld([string]$folder,[string]$config) {
+    if($config -match '\r(?!\n)' -or $config -match '(?m)\\\r?$' -or
+       $config -match '(?m)^[^#!\r\n=]*\\[^=\r\n]*=' -or
+       [regex]::Matches($config,'(?im)^[ \t\f]*level-name(?:[ \t\f:=]|\r?$)').Count -ne 1 -or
+       $config -cnotmatch '(?m)^level-name=world\r?$' -or ![IO.File]::Exists("$folder\world\level.dat") -or
+       ([IO.File]::GetAttributes("$folder\world") -band [IO.FileAttributes]::ReparsePoint) -or
+       ([IO.File]::GetAttributes("$folder\world\level.dat") -band [IO.FileAttributes]::ReparsePoint)){
+        throw 'Для переноса исходного Fabric требуется единственный level-name=world и сохранённый мир world/level.dat.'
+    }
+}
+function Get-MigrationLaunch($entry,$engine,$target,[int]$major,[string]$config) {
+    $launch=@{core=$target.core;version=$target.version;heap=[int]$entry.heap;major=$major
+        minHeap=[int]$engine.minHeap;gc=[string]$engine.gc;cpu=[int]$engine.cpu;tuning=$null;omitted=@()}
+    # A legacy tuning profile targets the original BAT launcher and Distant Horizons.
+    if($entry.legacy){return $launch}
+    if(!$entry.tuning){
+        if($launch.minHeap -lt 0 -or $launch.minHeap -gt $launch.heap -or $launch.cpu -lt 0 -or $launch.cpu -gt 128 -or
+           ($launch.cpu -and $major -lt 11) -or ($launch.gc -eq 'zgc' -and $major -lt 16)){
+            throw "Проверьте стартовую память, число процессоров и сборщик мусора для Java $major перед переходом."
+        }
+        return $launch
+    }
+    if(![IO.File]::Exists("$PSScriptRoot\Performance.ps1")){throw 'Не найден модуль режимов запуска. Переход отменён, чтобы сохранить профиль сервера.'}
+    . "$PSScriptRoot\Performance.ps1"
+    if($entry.tuning.name -cnotin 'performance','balanced','quality','vanilla','custom'){throw 'Проверьте сохранённый режим производительности.'}
+    $v=$entry.tuning.values
+    try {
+        # Match Managed.ps1: registry tuning takes precedence even for an import without an engine descriptor.
+        $null=Get-TunedJvm $v $major $launch.heap
+        $fields=Get-ModeFields $launch
+        $props=@{View='view-distance';Sim='simulation-distance';Entity='entity-broadcast-range-percentage'}
+        $values=[ordered]@{Heap=$launch.heap;Min=$v.Min;Gc=$v.Gc;Flags=$v.Flags}
+        if($fields.Contains('Cpu')){$values.Cpu=[int]$v.Cpu}
+        foreach($key in $props.Keys){
+            if(!$fields.Contains($key)){
+                if($null -ne $v.$key){$launch.omitted+=$props[$key]}
+                continue
+            }
+            # Settings and RAM may have been edited after applying the preset.
+            $current=Get-ServerProperty $config $props[$key] $v.$key
+            if($null -eq $current){$fields.Remove($key)}else{$values[$key]=$current}
+        }
+        $next=ConvertTo-ModeValues ([pscustomobject]$values) $fields
+        $launch.tuning=@{name=$entry.tuning.name;values=$next}
+        $launch.minHeap=$next.Min;$launch.gc=$next.Gc;$launch.cpu=[int]$next.Cpu
+    }catch{throw "Режим запуска несовместим с Minecraft $($target.version) и Java $major. Проверьте Custom перед переходом. $($_.Exception.Message)"}
+    return $launch
+}
 function Get-MigrationPlan($r) {
     $source=Get-MigrationInfo
     if($source.block){throw $source.block}
     if($r.core -cnotin $MigrationCores -or $r.version -notmatch '^\d{1,2}\.\d{1,3}(\.\d{1,3})?$' -or !$r.build){throw 'Проверьте ядро, версию и сборку.'}
-    if($r.core -ceq $Core -and $r.version -ceq $Version -and $r.build -ceq $source.build){throw 'Эта версия и сборка уже установлены.'}
+    if($Server.legacy){Assert-LegacyWorld $Root $properties}
+    if(!$Server.legacy -and $r.core -ceq $Core -and $r.version -ceq $Version -and $r.build -ceq $source.build){throw 'Эта версия и сборка уже установлены.'}
     $inventory=Get-Inventory $Root
     $lower=[version]$r.version -lt [version]$Version
     if($lower -and ($inventory.worlds.Count -or [IO.Directory]::Exists("$Root\$LevelName"))){throw 'Понижение версии может необратимо повредить мир. Используйте откат или архив нужной версии.'}
@@ -142,10 +200,16 @@ function Get-MigrationPlan($r) {
     $files=Get-WizardCore $r.version $r.core $r.contact $r.build ''
     if($files.beta -or !$files.major -or [string]$files.build -cne [string]$r.build){throw 'Для переноса мира выберите стабильную сборку.'}
     $major=$files.major
-    if($Server.major -in @(Get-EngineRuntimes $r.core $major)){$major=$Server.major}
+    if($Server.major -in @(Get-EngineRuntimes $r.core $major $r.version)){$major=$Server.major}
+    $launch=Get-MigrationLaunch $Server $engine $r $major $properties
     $fingerprint=@($sum,$descriptor,$properties,(Read-MetaText (Get-ServerFile $Server.id)),$r.core,$r.version,$files.build,$major,$extensions,$inventory.configs)
     $proof=Get-MigrationHash (ConvertTo-Json -InputObject $fingerprint -Compress -Depth 4)
     $warnings=@()
+    if($Server.legacy){
+        $warnings+='Панель переключит эту запись на управляемую копию. BAT, профили производительности и комплектная Java останутся в прежней папке. Проверьте сеть и правила брандмауэра для выбранной Java. Для возврата используйте откат.'
+    }
+    if($Server.legacy -and $Server.tuning){$warnings+='Параметры JVM и Distant Horizons из профиля BAT останутся на исходном сервере.'}
+    if($launch.omitted.Count){$warnings+='Целевая версия не поддерживает параметры режима '+($launch.omitted -join ', ')+'. Они не войдут в новый профиль.'}
     if($lower){$warnings+='Понижение версии может необратимо повредить мир. Продолжайте только на пустом сервере.'}
     if($r.version -ne $Version){$warnings+='Версия сохранений может измениться. Проверьте правила, наборы данных и механики мира после перехода.'}
     if($r.core -ne $Core){$warnings+='Параметры старого ядра могут не поддерживаться. Запускайте новую копию через CraftPanel.'}
@@ -199,9 +263,18 @@ function Invoke-MigrationProbe($candidate,[string]$scratch) {
                 $session=Get-McSession
                 if($session.Ready -and $session.ManagerPid -eq $proc.Id){
                     if($session.Address -ne '127.0.0.1'){throw 'Не удалось ограничить проверку локальным адресом.'}
-                    $reply=Get-McStatus '127.0.0.1'
                     $exact='(?<![\d.])'+[regex]::Escape($candidate.version)+'(?![\d.])'
-                    if([string]$reply.version.name -notmatch $exact){throw "Ответ Minecraft не соответствует версии $($candidate.version)."}
+                    if((Get-GameBaseline $candidate.version) -lt [version]'1.7'){
+                        # The JSON status protocol did not exist. Require the exact startup banner
+                        # from a newly created stream of the tested process and its own loopback listener.
+                        $listener=Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $ServerPort -State Listen -OwningProcess $session.JavaPid -ErrorAction SilentlyContinue
+                        $banner=Get-Content -LiteralPath "$Root\logs\java-stderr.log","$Root\logs\console.log" -Encoding UTF8 -TotalCount 250 |
+                            Select-String -Pattern ('Starting minecraft server version '+$exact) | Select-Object -First 1
+                        if(!$listener -or !$banner){throw 'Не удалось подтвердить номер архивной версии по журналу пробного запуска.'}
+                    }else{
+                        $reply=Get-McStatus '127.0.0.1'
+                        if([string]$reply.version.name -notmatch $exact){throw "Ответ Minecraft не соответствует версии $($candidate.version)."}
+                    }
                     $ok=$true
                     break
                 }
@@ -220,6 +293,7 @@ function Invoke-MigrationProbe($candidate,[string]$scratch) {
 }
 function Copy-MigrationData([string]$source,[string]$stage) {
     $skip=@('.craftpanel','libraries','versions','.fabric','.quilt','server.jar','fabric-server-launch.jar','fabric-server-launcher.properties','quilt-server-launch.jar','quilt-server-launcher.properties')
+    if($Server.legacy){$skip+=@('tools','STOP.ps1','README_RU.md')}
     if($Server.jar){$skip+=$Server.jar}
     if($Server.argFile){$skip+=@('run.bat','run.sh','user_jvm_args.txt')}
     if($LevelName -in $skip){throw 'Путь мира совпадает с файлами загрузчика.'}
@@ -227,6 +301,7 @@ function Copy-MigrationData([string]$source,[string]$stage) {
     # original server directory is renamed, overwritten or removed.
     foreach($child in (Get-ChildItem -LiteralPath $source -Force)){
         if($child.Name -in $skip){continue}
+        if($Server.legacy -and !$child.PSIsContainer -and $child.Extension -ieq '.bat'){continue}
         $dest=Join-Path $stage $child.Name
         if($child.PSIsContainer -and $child.Name -in 'mods','plugins' -and [IO.Directory]::Exists($dest)){
             foreach($item in $child.EnumerateFileSystemInfos()){$item.MoveTo((Join-Path $dest $item.Name))}
@@ -247,15 +322,22 @@ function Save-MigrationSwitch($next,$sourceHash,[string]$archive) {
 function Invoke-MigrationUndo($r,[string]$archive,$sourceHash){
     $previous=$Server.previous
     $next=$previous.entry
-    if(!$next -or $next.id -cne $Server.id -or $next.path -eq $Root -or $next.legacy -or $next.core -notin $MigrationCores){throw 'Не удалось подтвердить предыдущую версию.'}
+    if(!$next -or $next.id -cne $Server.id -or $next.path -eq $Root -or $next.core -notin $MigrationCores){throw 'Не удалось подтвердить предыдущую версию.'}
     $target=Assert-PlainPath $next.path
     if([IO.Path]::GetDirectoryName($target) -ne [IO.Path]::GetDirectoryName($Root)){throw 'Папка прежней версии перемещена.'}
     if(Get-Library|Where-Object {$_.id -ne $Server.id -and $_.path -eq $target}){throw 'Прежняя версия подключена как отдельный сервер.'}
     if((Get-MigrationBinary $next) -cne $previous.sha256){throw 'Запускной файл прежней версии изменён. Проверьте резервную копию.'}
     $props=Read-MetaText "$target\server.properties"
     if(!$props){throw 'Конфигурация прежнего сервера отсутствует.'}
+    if($next.legacy){Assert-LegacyWorld $target $props}
     $guard=& {
-        $Server=$next;$Root=$target;$State="$target\.craftpanel";$SessionFile="$State\session.json";$Java=$next.java
+        $Server=$next;$Root=$target;$Java=$next.java
+        $State=if($next.legacy){"$target\state"}else{"$target\.craftpanel"}
+        $SessionFile="$State\session.json"
+        if([IO.File]::Exists("$State\update.pending")){throw 'Прежний сервер занят обслуживанием.'}
+        if($next.legacy -and ($next.java -ne "$target\runtime\jdk-25.0.5.1+2\bin\java.exe" -or (Get-LevelName $props) -cne 'world')){
+            throw 'Изменились путь Java или имя исходного мира Fabric.'
+        }
         $ServerPort=[int](Get-ServerProperty $props 'server-port' 25565)
         $LevelName=Get-LevelName $props
         Enter-McLock
@@ -278,7 +360,7 @@ function Install-Migration($r,$plan,[string]$archive,$sourceHash) {
     try {
         $script:NoEngineCache=$true
         $files=Get-WizardCore $r.version $r.core $r.contact $r.build ''
-        if($files.beta -or !$files.major -or [string]$files.build -cne [string]$r.build -or $plan.major -notin @(Get-EngineRuntimes $r.core $files.major)){throw 'Сборка изменилась. Проверьте список заново.'}
+        if($files.beta -or !$files.major -or [string]$files.build -cne [string]$r.build -or $plan.major -notin @(Get-EngineRuntimes $r.core $files.major $r.version)){throw 'Сборка изменилась. Проверьте список заново.'}
         $javaExe=WizardGetJava -Major $plan.major -Install -Jdk:($r.core -in 'CraftBukkit','Spigot')
         if(!$javaExe){throw "Не найдена Java $($plan.major)."}
         Install-WizardCore $stage $r.core $r.version $javaExe $files
@@ -289,11 +371,12 @@ function Install-Migration($r,$plan,[string]$archive,$sourceHash) {
         }finally{$pin.Dispose()}
         Copy-MigrationData $data $stage
         $d=Read-MetaText "$Root\.craftpanel\engine.json"|ConvertFrom-Json
-        $launch=@{core=$r.core;version=$r.version;heap=$Server.heap;major=$plan.major;minHeap=$d.minHeap;gc=$d.gc;cpu=$d.cpu}
+        $launch=Get-MigrationLaunch $Server $d $r $plan.major (Read-MetaText "$stage\server.properties")
         Save-EngineDescriptor $stage $launch $files
         $next=Inspect-Server $stage @{name=$Server.name;core=$r.core;version=$r.version;heap=$Server.heap;jar=$files.jar}
         $next.id=$Server.id;$next.java=$javaExe;$next.major=$plan.major
         $next.jar=$files.jar;$next.argFile=$files.argFile
+        if($launch.tuning){$next|Add-Member -NotePropertyName tuning -NotePropertyValue $launch.tuning -Force}
         if($next.legacy -or $next.core -ne $r.core -or $next.version -ne $r.version){throw 'Получена другая версия сервера.'}
         $canClean=$false
         Invoke-MigrationProbe $next $scratch

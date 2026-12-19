@@ -1,7 +1,26 @@
-﻿function Get-PanelLogList {
+﻿function Test-ClassicPanelLog {
+    return (!$Server.legacy -and $Core -notin 'Bedrock','PocketMine-MP','PowerNukkitX','Velocity','BungeeCord','Waterfall' -and (Get-GameBaseline $Version) -lt [version]'1.7')
+}
+function Get-ClassicPanelLog([datetime]$Since) {
+    # Old Java writes to server.log or stderr. Ignore streams left over from an earlier launch.
+    $fresh=$null
+    foreach($path in "$Root\server.log","$Root\logs\java-stderr.log","$Root\logs\console.log"){
+        $file=[IO.FileInfo]::new($path)
+        if(!$file.Exists -or !$file.Length -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+        # Managed creates console.log and java-stderr.log immediately before starting Java.
+        if($file.Name -eq 'server.log' -and $file.LastWriteTimeUtc -lt $Since){continue}
+        if(!$fresh -or $file.LastWriteTimeUtc -gt $fresh.LastWriteTimeUtc){$fresh=$file}
+    }
+    return $fresh.FullName
+}
+function Get-PanelLogList {
+    $old=[IO.FileInfo]::new("$Root\server.log")
+    $includeRoot=(Test-ClassicPanelLog) -and $old.Exists -and !($old.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    if($includeRoot){$old}
     if (![IO.Directory]::Exists("$Root\logs")) {return}
     Get-ChildItem -LiteralPath "$Root\logs" -File | Where-Object {
-        $_.Name -match '^[\w.-]+\.log(?:\.gz|[.]\d+)?$' -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        $_.Name -match '^[\w.-]+\.log(?:\.gz|[.]\d+)?$' -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+            !($includeRoot -and $_.Name -eq 'server.log')
     } | Sort-Object LastWriteTime -Descending
 }
 function Read-PanelTail([string]$Path,[int]$Count=220) {
@@ -96,10 +115,18 @@ function Get-PanelStatus {
         if ($Server.legacy) {$ip=$script:PanelIp}
     }
     $online=@(Get-PanelOnline $s $reply)
+    $count=if(!$s){0}elseif($null -ne $reply.players.online){[int]$reply.players.online}else{$null}
     $logPath=if(!$UseStatus -and !$Server.legacy){"$Root\logs\console.log"}else{$Latest}
     if ($s -and !$s.Ready) { $logPath="$Root\logs\console.log" }
+    if(Test-ClassicPanelLog){
+        $since=if($s){$process.StartTime.ToUniversalTime()}else{[datetime]::MinValue}
+        $logPath=Get-ClassicPanelLog $since
+    }
     $logKey='empty'
-    if ([IO.File]::Exists($logPath)) { $logKey=$logPath+[IO.File]::GetLastWriteTimeUtc($logPath).Ticks }
+    if ($logPath -and [IO.File]::Exists($logPath)) {
+        $file=[IO.FileInfo]::new($logPath)
+        $logKey=$logPath+'|'+$file.LastWriteTimeUtc.Ticks+'|'+$file.Length
+    }
     if ($logKey -ne $script:LastLogKey) {
         $script:LastLog=@(Read-PanelTail $logPath 500)
         $script:LastLogKey=$logKey
@@ -109,7 +136,7 @@ function Get-PanelStatus {
     $pending=[IO.File]::Exists("$State\update.pending")
     if ($pending) { $msg='Есть незавершённая операция. Проверьте state\update.pending до запуска.' }
     $max=[int]$props.'max-players'
-    if ($reply) { $max=$reply.players.max }
+    if ($null -ne $reply.players.max) { $max=$reply.players.max }
     $lockBusy=$false
     if (!$s -and [IO.File]::Exists("$State\server.lock")) {
         try { [IO.File]::Open("$State\server.lock",'Open','Read','ReadWrite').Dispose() } catch { $lockBusy=$true }
@@ -119,8 +146,10 @@ function Get-PanelStatus {
         canStart=([IO.File]::Exists([string]$Java)); eula=((Read-MetaText "$Root\eula.txt") -match '(?m)^eula=true\s*$')
         session=$s.Id; running=[bool]$s; ready=$ready; managed=$managed; busy=$lockBusy; mode=$mode
         address=$(if($ip.Contains(':')){'['+$ip+']:'+$ServerPort}else{$ip+':'+$ServerPort}); uptime=$uptime; javaPid=$s.JavaPid; ram=$ram; cpu=$cpu; free=Get-McFree
+        canTune=(Test-PanelModes);canMobs=((Test-PanelModes) -and (Get-GameBaseline $Version) -ge [version]'1.13')
+        tuning=$Server.tuning
         props=$props; profiles=$Profiles; limits=$ProfileLimits; message=$msg; pending=$pending
-        online=$online; count=[int]$reply.players.online; max=$max
+        online=$online; count=$count; max=$max; logFile=[IO.Path]::GetFileName([string]$logPath)
         known=@(Read-PanelNames 'usercache.json'); ops=@(Read-PanelNames 'ops.json')
         bans=@(Read-PanelNames 'banned-players.json'); whitelist=@(Read-PanelNames 'whitelist.json')
         log=$script:LastLog; copies=$list.Count

@@ -6,7 +6,7 @@ $script:EngineProxy=@('BungeeCord','Velocity','Waterfall')
 $script:EngineUDP=@('Bedrock','PocketMine-MP','PowerNukkitX')
 $script:EngineNative=@('Bedrock','PocketMine-MP')
 $script:EnginePaper=@('Paper','Folia','Velocity')
-function Get-EngineMeta([string]$Url,[switch]$Xml) {
+function Get-EngineMeta([string]$Url,[switch]$Xml,[string]$Sha1='') {
     $dir=Join-Path $script:WizardBase 'Engines'
     $null=[IO.Directory]::CreateDirectory($dir)
     Test-WizardPath $dir
@@ -15,6 +15,11 @@ function Get-EngineMeta([string]$Url,[switch]$Xml) {
     $path=Join-Path $dir "$id.data"
     $cached=!$script:NoEngineCache -and [IO.File]::Exists($path) -and
       !([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -and ([IO.FileInfo]::new($path)).Length -le 10MB
+    # Version descriptors have immutable, content-addressed URLs.
+    if($cached -and $Sha1){
+        $cached=(Get-FileHash -LiteralPath $path -Algorithm SHA1).Hash -eq $Sha1
+        if($cached){return (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path)) -ErrorAction Stop)}
+    }
     $refresh=$EngineCatalogState.force -and !$EngineCatalogState.seen[$id]
     if($cached -and !$refresh -and [IO.File]::GetLastWriteTimeUtc($path) -gt [datetime]::UtcNow.AddMinutes(-12)){
         try {
@@ -24,7 +29,7 @@ function Get-EngineMeta([string]$Url,[switch]$Xml) {
         }catch{$cached=$false}
     }
     try{
-        $body=Get-WizardData $Url
+        $body=if($Sha1){Get-WizardData $Url -Hash $Sha1 -Algorithm SHA1}else{Get-WizardData $Url}
         if(!$Xml){$parsed=ConvertFrom-Json -InputObject $body -ErrorAction Stop}
         elseif($Url.EndsWith('.xml') -and $body -notmatch '<version>'){throw 'Неверный формат каталога сборок.'}
         elseif($Url.EndsWith('/versions/') -and $body -notmatch 'href="\d+\.\d+'){throw 'Не удалось прочитать список сборок Spigot.'}
@@ -65,7 +70,7 @@ function Get-EngineRows([string]$Kind,[string]$Game,[string]$Contact='') {
        (!$Game -and $Kind -notin ($script:EngineUDP+@('Pufferfish','Arclight')))){throw 'Неверная версия или ядро.'}
     switch($Kind){
         'Vanilla' {
-            $entry=Get-WizardVersions -Experimental:($Game -match '-')|Where-Object id -ceq $Game|Select-Object -First 1
+            $entry=Get-WizardVersions -Archive -Experimental|Where-Object id -ceq $Game|Select-Object -First 1
             if($entry){@{build=$Game;date=$entry.releaseTime;beta=($entry.type -ne 'release')}}
         }
         'Fabric' {
@@ -226,11 +231,11 @@ function Get-EngineGames([string]$Kind,[string]$Contact='',[switch]$Experimental
         $available=if($null -ne $EngineGameRows){$EngineGameRows}else{Get-EngineRows $Kind '' $Contact}
         return ($available | ForEach-Object {$_.game} | Where-Object {$_ -match '^\d+\.\d+(\.\d+)?$'} | Sort-Object {[version]$_} -Unique -Descending)
     }
-    $games=@(Get-WizardVersions -Experimental:$Experimental -Archive:($Kind -eq 'Paper') | ForEach-Object {$_.id})
+    $games=@(Get-WizardVersions -Experimental:$Experimental -Archive:($Kind -in 'Vanilla','Paper') | ForEach-Object {$_.id})
     $provider=switch($Kind){
         'Vanilla' {return $games}
         {$_ -in 'Magma','Waterfall'} {throw 'Для этого архивного ядра выберите «Своё ядро».'}
-        {$_ -in $script:EngineProxy} {return ($games|Where-Object {$_ -notmatch '-'})}
+        {$_ -in $script:EngineProxy} {return ($games|Where-Object {$_ -cmatch $script:StableGameId})}
         'Fabric' {(Get-EngineMeta 'https://meta.fabricmc.net/v2/versions/game').version}
         'Quilt' {(Get-EngineMeta 'https://meta.quiltmc.org/v3/versions/game').version}
         {$_ -in 'Paper','Folia'} {
@@ -257,7 +262,7 @@ function Get-EngineGames([string]$Kind,[string]$Contact='',[switch]$Experimental
                 if(!$m.Groups[2].Success -or !$builds.ContainsKey($m.Groups[1].Value)){$builds[$m.Groups[1].Value]=$m.Groups[2].Success}
             }
             foreach($game in $games){
-                if($game -match '-' -or [version]$game -lt [version]'1.20.2'){continue}
+                if($game -cnotmatch $script:StableGameId -or [version]$game -lt [version]'1.20.2'){continue}
                 $prefix=Get-NeoPrefix $game
                 if($builds.ContainsKey($prefix)){
                     if($EngineCatalogState -and $builds[$prefix]){$EngineCatalogState.beta[$game]=$true}
@@ -285,7 +290,7 @@ function Get-EngineChoices($req) {
     if($kind -in $script:EngineUDP -or $kind -in 'Pufferfish','Arclight'){
         $EngineGameRows=@(Get-EngineRows $kind '' $contact)
     }
-    $versions=@(Get-EngineGames $kind $contact -Experimental:($req.experimental -eq $true -or $game -match '-'))
+    $versions=@(Get-EngineGames $kind $contact -Experimental:($req.experimental -eq $true -or ($game -and $game -cnotmatch $script:StableGameId)))
     if($req.template){
         $tpl=Get-WizardTemplates|Where-Object id -ceq $req.template|Select-Object -First 1
         if(!$tpl -or ($tpl.id -ne 'custom' -and $tpl.core -cne $kind)){throw 'Проверьте выбранный шаблон.'}
@@ -305,7 +310,7 @@ function Get-EngineChoices($req) {
     }
     if(!$versions.Count){throw "Нет совместимых версий Minecraft для $kind."}
     $beta=$EngineCatalogState.beta
-    foreach($v in $versions){if($v -match '-' -or $kind -in 'Mohist','Banner'){$beta[$v]=$true}}
+    foreach($v in $versions){if($v -cnotmatch $script:StableGameId -or $kind -in 'Mohist','Banner'){$beta[$v]=$true}}
     if($null -ne $EngineGameRows){
         foreach($v in $versions){if(!($EngineGameRows|Where-Object {$_.game -eq $v -and !$_.beta}|Select-Object -First 1)){$beta[$v]=$true}}
     }
@@ -331,7 +336,7 @@ function Get-EngineChoices($req) {
         $date=if($row.date -is [datetime]){$row.date.ToUniversalTime().ToString('o')}else{[string]$row.date}
         $changes=[string]$row.changes
         if($changes.Length -gt 480){$changes=$changes.Substring(0,480)+'…'}
-        @{build=[string]$row.build;beta=[bool]($row.beta -or $game -match '-');date=$date;changes=$changes}
+        @{build=[string]$row.build;beta=[bool]($row.beta -or $game -cnotmatch $script:StableGameId);date=$date;changes=$changes}
     })
     # Retain provider ordering within each channel and prefer a stable installer by default.
     $releases=@($releases|Where-Object {!$_.beta})+@($releases|Where-Object {$_.beta})
@@ -341,25 +346,30 @@ function Get-EngineChoices($req) {
     }
     return @{versions=$versions;version=$game;latest=[string]$latest;experimental=@($versions|Where-Object {$beta[$_]});builds=$releases;offline=$EngineCatalogState.offline}
 }
+function Get-EngineMajor([string]$Kind,[version]$mc,[int]$Major) {
+    if($Kind -eq 'Paper' -and $mc -lt [version]'1.18'){
+        $Major=if($mc -lt [version]'1.12'){8}elseif($mc -lt [version]'1.16.5'){11}elseif($mc -lt [version]'1.17'){16}else{17}
+    }
+    if($Major -notin 8..99){throw 'Java для этой версии не поддерживается.'}
+    if($Kind -in 'Paper','Purpur','Folia','Leaves','Pufferfish' -and $mc -ge [version]'1.20'){$Major=[math]::Max($Major,21)}
+    if($Kind -in $script:EngineProxy){$Major=25}
+    return $Major
+}
 function Resolve-EngineFile([string]$Game,[string]$Kind,[string]$Contact,[string]$Build,[string]$Custom) {
     if($Kind -cnotin $script:WizardCores -or $Game -cnotmatch $script:EngineGameId){throw 'Неверная версия или ядро.'}
-    $pre=$Game -match '-'
+    $pre=$Game -cnotmatch $script:StableGameId
     if($pre -and $Kind -notin 'Vanilla','Fabric','Quilt','Paper','Folia'){throw 'Предварительные релизы этого ядра не поддерживаются.'}
     $d=@{major=0;algorithm='SHA256';jar='server.jar';argFile='';beta=$false}
     if($Kind -notin $script:EngineUDP){
-        $entry=Get-WizardVersions -Experimental:$pre -Archive:($Kind -eq 'Paper') |Where-Object id -CEQ $Game|Select-Object -First 1
-        if(!$entry -or $entry.sha1 -notmatch '^[a-f0-9]{40}$' -or $entry.url -notmatch '^https://piston-meta\.mojang\.com/'){throw 'Выберите поддерживаемый релиз Minecraft.'}
-        $meta=ConvertFrom-Json -InputObject (Get-WizardData -Url $entry.url -Hash $entry.sha1 -Algorithm SHA1)
-        $d.major=[int]$meta.javaVersion.majorVersion
-        $mc=[version]($Game -replace '-.+$','')
-        if($Kind -eq 'Paper' -and $mc -lt [version]'1.18'){
-            $d.major=if($mc -lt [version]'1.12'){8}elseif($mc -lt [version]'1.16.5'){11}elseif($mc -lt [version]'1.17'){16}else{17}
-        }
-        if($d.major -notin 8..99){throw 'Java для этой версии не поддерживается.'}
-        if($Kind -in 'Paper','Purpur','Folia','Leaves','Pufferfish' -and $mc -ge [version]'1.20'){$d.major=[math]::Max($d.major,21)}
-        if($Kind -in $script:EngineProxy){$d.major=25}
+        $entry=Get-WizardVersions -Experimental -Archive:($Kind -in 'Vanilla','Paper') |Where-Object id -CEQ $Game|Select-Object -First 1
+        if(!$entry){throw 'Выберите поддерживаемый релиз Minecraft.'}
+        $pre=$entry.type -cne 'release'
+        if($pre -and $Kind -notin 'Vanilla','Fabric','Quilt','Paper','Folia'){throw 'Это ядро не поддерживает предварительные версии.'}
+        $meta=Read-GameVersion $entry
+        $mc=Get-GameBaseline $Game
+        $d.major=Get-EngineMajor $Kind $mc $meta.javaVersion.majorVersion
         $d.vanilla=$meta.downloads.server
-        if($d.vanilla.url -notmatch '^https://(piston-data|launcher)\.mojang\.com/' -or $d.vanilla.sha1 -notmatch '^[a-f0-9]{40}$'){throw 'Не найден официальный сервер Minecraft.'}
+        if(!(Test-GameServer $d.vanilla)){throw 'Не найден официальный сервер Minecraft.'}
     }elseif($Kind -eq 'PowerNukkitX'){$d.major=25}
     if($Custom){
         if($Kind -in $script:EngineNative -or $Custom -notmatch '^[A-Za-z]:\\[^:]+\.jar$' -or [IO.Path]::GetFullPath($Custom) -ne $Custom){throw 'Выберите локальный исполняемый JAR.'}
@@ -436,10 +446,10 @@ function Install-EngineNative($Folder,$Kind,$Files){
         if(![IO.File]::Exists("$Folder\bin\php\php.exe")){throw 'PHP не найден в архиве.'}
     }
 }
-function Get-EngineRuntimes($Kind,$Major){
+function Get-EngineRuntimes($Kind,$Major,[string]$Version=''){
     if(!$Major){return}
     [int]$Major
-    if($Kind -eq 'Vanilla'){
+    if($Kind -eq 'Vanilla' -and (!$Version -or ($Version -cmatch $script:StableGameId -and (Get-GameBaseline $Version) -ge [version]'1.18.2'))){
         $lts=try{(Get-EngineMeta 'https://api.adoptium.net/v3/info/available_releases').available_lts_releases}catch{@(17,21,25)}
         $lts|Where-Object {$_ -in 17..99 -and [int]$_ -gt $Major}|ForEach-Object {[int]$_}|Sort-Object -Unique
     }
@@ -448,7 +458,8 @@ function Save-EngineDescriptor($Folder,$Req,$Files){
     $path=Join-Path $Folder '.craftpanel'
     $null=[IO.Directory]::CreateDirectory($path);Test-WizardPath $path
     $cfg=[ordered]@{build=$Files.build;game=$Req.version;core=$Req.core;major=[int]$Req.major;heap=[int]$Req.heap;
-        minHeap=[int]$Req.minHeap;gc=[string]$Req.gc;cpu=[int]$Req.cpu;custom=[bool]$Files.custom}
+        minHeap=[int]$Req.minHeap;gc=[string]$Req.gc;cpu=[int]$Req.cpu;custom=[bool]$Files.custom;
+        minimumJava=[int]$Files.major;mojangLog=[bool]$Files.mojangLog;experimental=[bool]$Files.beta}
     $cfg.sha256=(Get-FileHash -LiteralPath (Join-Path $Folder ($Files.jar+$Files.argFile))).Hash
     [IO.File]::WriteAllText("$path\engine.json",($cfg|ConvertTo-Json -Compress),$script:WizardUtf)
 }

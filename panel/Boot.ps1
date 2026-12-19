@@ -1,4 +1,4 @@
-﻿param([ValidateSet('BALANCED','PERFORMANCE','ULTRA_DISTANCE')][string]$Mode,[switch]$Local)
+﻿param([ValidateSet('BALANCED','PERFORMANCE','ULTRA_DISTANCE','TUNED')][string]$Mode,[switch]$Local)
 $ErrorActionPreference='Stop'
 $rootDir=$env:CRAFT_PATH
 $trace=Join-Path $rootDir 'logs\panel-launch.log'

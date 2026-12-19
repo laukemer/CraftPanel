@@ -1,14 +1,21 @@
 let fileLines=[],logVersion=0,editGroup='',editMode='',before={},lastCheck='',lastDiagnosis='',lastPlan;
 const profileLabels={View:'Дальность, чанков',Sim:'Симуляция, чанков',Heap:'Память Java, ГБ',Cpu:'Логические процессоры Java',Lod:'Дальность LOD, чанков',Threads:'Потоки Distant Horizons',Ratio:'Доля времени потока',Rate:'Запросы генерации',Speed:'Лимит на игрока, КБ/с',Total:'Общий лимит, КБ/с'};
 const hints={
- 'Основные':'Параметры применяются при запуске. Созданный мир хранит часть правил, включая хардкор и сложность, в level.dat. Панель не переписывает данные мира.',
+ 'Основные':'Изменения вступят в силу при запуске. В хардкоре действует сложный уровень. Для смены режима у вернувшихся игроков включите «Задавать режим при входе».',
  'Доступ':'При смене проверки аккаунтов меняются UUID игроков. Перед этим создайте резервную копию. При отключённой проверке есть риск подмены ников.',
  'Генерация':'Тип мира и генерация структур учитываются при создании мира. Сохранение формы не сбрасывает текущий мир.',
  'Система':'Изменения вступят в силу при запуске. Для стабильной работы оставьте защиту от зависания включённой.',
  'Ресурсы':'Ссылка на набор ресурсов передаётся игрокам. Используйте общедоступный HTTPS-адрес без приватных ключей.',
- 'Профили':'Каждый профиль применяется и в панели, и в соответствующем START.bat. Локальный запуск использует Balanced. Сетевые ограничения и защита мира сохраняются.'
+ 'Профили':'Каждый профиль применяется и в панели, и в соответствующем START.bat. Локальный BAT использует Balanced. Сохранённый режим панели настраивается отдельно в разделе «Производительность». Сетевые ограничения и защита мира сохраняются.'
 };
-function translate(v){return ({survival:'Выживание',creative:'Творческий',adventure:'Приключение',spectator:'Наблюдатель',peaceful:'Мирная',easy:'Лёгкая',normal:'Нормальная',hard:'Сложная','minecraft:normal':'Обычный','minecraft:flat':'Суперплоский','minecraft:amplified':'Расширенный','minecraft:large_biomes':'Крупные биомы','minecraft:single_biome_surface':'Один биом'})[v]||v}
+function propertyLabel(key,value){
+  if(/^[0-3]$/.test(value)){
+    if(key==='gamemode')return translate(['survival','creative','adventure','spectator'][value]);
+    if(key==='difficulty')return translate(['peaceful','easy','normal','hard'][value]);
+  }
+  return translate(value);
+}
+function translate(v){return ({default:'Обычный',flat:'Суперплоский',largeBiomes:'Крупные биомы',amplified:'Расширенный',survival:'Выживание',creative:'Творческий',adventure:'Приключение',spectator:'Наблюдатель',peaceful:'Мирная',easy:'Лёгкая',normal:'Нормальная',hard:'Сложная','minecraft:normal':'Обычный','minecraft:flat':'Суперплоский','minecraft:amplified':'Расширенный','minecraft:large_biomes':'Крупные биомы','minecraft:single_biome_surface':'Один биом'})[v]||v}
 function renderExtra(box){
   switch(page){
     case 'console':
@@ -20,11 +27,11 @@ function renderExtra(box){
         <select id="playerFilter" aria-label="Группа игроков">${options({all:'Все игроки',online:'В сети',ops:'Операторы',bans:'Заблокированы',whitelist:'Белый список'})}</select></div><div id="playerList"></div>`,btn('user','По нику','plus','primary'));
       updatePlayers();break;
     case 'logs':
-      box.innerHTML=card('Журнал сервера',`<div class="filters"><select id="filename" aria-label="Файл журнала">${options(Object.fromEntries(cat.logs.map(l=>[l.name,l.name+' · '+size(l.size)])),'latest.log')}</select>${filterBar()}${mini('logGuide','Анализ ошибок','search')+mini('reloadLog','Перечитать файл','refresh')}${mini('copy','Копировать видимые записи','copy')}</div>
+      box.innerHTML=card('Журнал сервера',`<div class="filters"><select id="filename" aria-label="Файл журнала">${options(Object.fromEntries(cat.logs.map(l=>[l.name,l.name+' · '+size(l.size)])),st.logFile||'latest.log')}</select>${filterBar()}${mini('logGuide','Анализ ошибок','search')+mini('reloadLog','Перечитать файл','refresh')}${mini('copy','Копировать видимые записи','copy')}</div>
       <div class="terminal" role="region" aria-label="Записи журнала" tabindex="0"></div><div class="logfoot">Последние 3 500 строк файла. Для живого потока откройте консоль.</div>`,openBtn('logs','Папка журналов'),'terminalCard');
       loadLog();break;
     case 'settings':
-      if(!editMode)editMode=selected==='LOCAL'?'BALANCED':selected;
+      if(!editMode||!st.profiles[editMode])editMode=selected==='LOCAL'?'BALANCED':st.profiles[selected]?selected:'PERFORMANCE';
       renderEditor();break;
     case 'world':{
       const dims={overworld:'Обычный мир',the_nether:'Незер',the_end:'Энд'};
@@ -96,46 +103,71 @@ function changeProfile(el){
   }else{editMode=next;renderEditor()}
 }
 function editorGroups(){
-  return ['Основные','Профили','Доступ','Генерация','Система','Ресурсы'].filter(g=>g==='Профили'?st.legacy:Object.entries(schema).some(([k,a])=>a[1]===g&&Object.hasOwn(st.props,k)));
+  const all={
+    'Основные':['settings','Слоты, режим и сложность'],
+    'Производительность':['bolt','Режим запуска, чанки и JVM'],
+    'Профили':['layers','Настройки старых профилей BAT'],
+    'Java и память':['chip','Среда запуска и лимит памяти'],
+    'Правила мира':['users','PvP и командные блоки'],
+    'Мобы':['heart','Появление, поведение и добыча'],
+    'Доступ':['shield','Аккаунты и права'],
+    'Генерация':['globe','Тип мира и структуры'],
+    'Система':['server','Производительность и сеть'],
+    'Ресурсы':['box','Наборы ресурсов']
+  };
+  const visible=g=>{
+    if(g==='Производительность')return st.canTune;
+    if(g==='Мобы')return st.canMobs;
+    if(g==='Профили')return st.legacy;
+    if(g==='Java и память')return !st.legacy&&st.major;
+    if(g==='Правила мира')return !schema.pvp&&!schema['enable-command-block'];
+    return Object.entries(schema).some(([k,a])=>a[1]===g&&Object.hasOwn(st.props,k));
+  };
+  return Object.fromEntries(Object.entries(all).filter(([g])=>visible(g)));
 }
 function renderEditor(){
   const profile=editGroup==='Профили',src=profile?st.profiles[editMode]:st.props;
   before={...src};
-  const groups=editorGroups();
+  const meta=editorGroups(),groups=Object.keys(meta);
   if(!groups.includes(editGroup)){
     editGroup='';
-    const pics=['settings','bolt','shield','globe','chip','box'];
-    const names=['Основные','Профили','Доступ','Генерация','Система','Ресурсы'];
-    const descr=['Слоты, режим и сложность','Память, чанки и потоки','Аккаунты и права','Тип мира и структуры','Производительность и сеть','Наборы ресурсов'];
-    $('#page').innerHTML='<div class="cp-tiles">'+groups.map(g=>{const i=names.indexOf(g);return `<button class="cp-choice" data-act="group" data-name="${g}">${icon(pics[i],22)}<span><strong>${g}</strong><small>${descr[i]}</small></span>${icon('right',17)}</button>`}).join('')+`<button class="cp-choice" data-page="migrate">${icon('layers',22)}<span><strong>Версия и ядро</strong><small>Сборка, совместимость и откат</small></span>${icon('right',17)}</button>`+(window.updateChoices?.()||'')+'</div>';
+    $('#page').innerHTML='<div class="cp-tiles">'+groups.map(g=>`<button class="cp-choice" data-act="group" data-name="${g}">${icon(meta[g][0],22)}<span><strong>${serverLabel(g)}</strong><small>${serverLabel(meta[g][1])}</small></span>${icon('right',17)}</button>`).join('')+`<button class="cp-choice" data-page="migrate">${icon('layers',22)}<span><strong>Версия и ядро</strong><small>Сборка, совместимость и откат</small></span>${icon('right',17)}</button>`+(window.updateChoices?.()||'')+'</div>';
     return;
   }
-  const tabs=groups.map(g=>btn('group',g,'',g===editGroup?'current':'','',`data-name="${g}"`)).join('');
+  const tabs=groups.map(g=>btn('group',serverLabel(g),'',g===editGroup?'current':'','',`data-name="${g}"`)).join('');
+  const header=crumbs('Настройки',serverLabel(editGroup),'settingsBack')+`<div class="tabs">${tabs}</div>`;
+  if(editGroup==='Производительность')return renderPerformance(header);
+  if(['Java и память','Правила мира','Мобы'].includes(editGroup))return renderServerConfig(header);
   const def=profile?Object.fromEntries(Object.entries(profileLabels).map(([k,t])=>[k,[t,editGroup,...st.limits[k]]])):schema;
   const fields=Object.entries(def).filter(([k,a])=>a[1]===editGroup&&Object.hasOwn(src,k)).map(([k,a])=>{
-    const v=String(src[k]),title=`<span>${esc(a[0])}<small>${esc(k)}</small></span>`;
+    const v=String(src[k]),title=`<span>${esc(serverLabel(a[0]))}<small>${esc(k)}</small></span>`;
     if(a.length===2)return `<label class="field toggle">${title}<input type="checkbox" name="${k}" ${v==='true'?'checked':''}></label>`;
     let input;
     if(a.length===3)input=`<input name="${k}" type="text" value="${esc(v)}" maxlength="${a[2]}" autocomplete="off">`;
     else if(typeof a[2]==='number') input=`<input type="number" required name="${k}" min="${a[2]}" max="${a[3]}" step="${k==='Ratio'?'0.01':'1'}" value="${esc(v)}">`;
-    else input=`<select name="${k}">${options(Object.fromEntries([...new Set([...a.slice(2),v])].map(o=>[o,translate(o)])),v)}</select>`;
+    else input=`<select name="${k}">${options(Object.fromEntries([...new Set([...a.slice(2),v])].map(o=>[o,propertyLabel(k,o)])),v)}</select>`;
     return `<label class="field">${title}${input}</label>`;
   }).join('');
   const profileBar=profile?`<select aria-label="Профиль" id="profileMode">${options({PERFORMANCE:modes.PERFORMANCE,BALANCED:modes.BALANCED,ULTRA_DISTANCE:modes.ULTRA_DISTANCE},editMode)}</select>`:'';
-  $('#page').innerHTML=crumbs('Настройки',editGroup,'settingsBack')+`<div class="tabs">${tabs}</div>`+card(editGroup,
-    `<form id="editor"><div class="body"><p>${hints[editGroup]}</p>${st.running?note('Остановите сервер перед сохранением.','warn'):''}<div class="fields">${fields}</div></div>
-    <div class="actions">${btn('discard','Отменить изменения')}<button class="primary" data-rule="off">${icon('save',16)}Сохранить</button></div></form>`,profileBar);
+  const seedLink=editGroup==='Генерация'&&pages.seeds?`<button data-page="seeds" type="button" class="soft">${icon('globe',16)}${serverLabel('Каталог сидов')}</button>`:'';
+  $('#page').innerHTML=header+card(editGroup,
+    `<form id="editor"><div class="body"><p>${serverLabel(hints[editGroup])}</p>${st.running?note('Остановите сервер перед сохранением.','warn'):''}<div class="fields">${fields}</div></div>
+    <div class="actions">${btn('discard','Отменить изменения')}<button class="primary" data-rule="off">${icon('save',16)}Сохранить</button></div></form>`,profileBar||seedLink);
   rules();
 }
 function saveEditor(after){
   if(!$('#editor')?.reportValidity())return;
+  if(editGroup==='Java и память')return saveServerRuntime(after);
+  if(editGroup==='Производительность')return savePerformance(after);
   const profile=editGroup==='Профили',values=editorValues();
   const diff=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==String(before[k])));
   if(!Object.keys(diff).length)return toast('Изменений нет.');
   const payload={mode:editMode,values:diff,before};
   const save=async()=>{if(await run('Сохранение настроек…',profile?'profile':'settings',payload))after?.()};
-  if(['online-mode','hardcore','white-list','enforce-secure-profile','op-permission-level','enforce-whitelist'].some(k=>k in diff))
-    ask('Изменить правила сервера?',hints[editGroup]+' Предыдущий файл будет сохранён в backups.','Сохранить',save,true);
+  if(['online-mode','hardcore','white-list','enforce-secure-profile','op-permission-level','enforce-whitelist','enable-command-block','pvp'].some(k=>k in diff)){
+    const warning=diff['enable-command-block']==='true'?' Командные блоки в загруженных чанках смогут выполнять команды сервера.':'';
+    ask('Изменить правила сервера?',hints[editGroup]+warning+' Предыдущий файл будет сохранён в backups.','Сохранить',save,true);
+  }
   else save();
 }
 
@@ -144,6 +176,10 @@ async function extraAction(a,b){
   const n=b.dataset.name;
   switch(a){
     case 'short':return command(b.dataset.command);
+    case 'performance':
+      go('settings');
+      if(page==='settings'){editGroup='Производительность';renderEditor()}
+      break;
     case 'settingsBack':guardEdits(()=>{editGroup='';renderEditor()});break;
     case 'group':{
       if(n===editGroup)return;

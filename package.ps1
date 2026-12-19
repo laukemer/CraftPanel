@@ -22,7 +22,7 @@ try{
     $files=@(Get-ChildItem -LiteralPath $source -File -Recurse)
     foreach($file in $files){
         $relative=$file.FullName.Substring($source.Length+1).Replace('\','/')
-        if ($relative -notmatch '^(?:ui/[\w.-]+\.(?:js|css|html|png)|native/\w+\.ps1|[\w.-]+\.(?:dll|exe|ico|cs|json|txt|ps1))$' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Проверьте состав установщика $relative"}
+        if ($relative -notmatch '^(?:ui/seeds/[a-z][a-z0-9-]+-[1-6]\.jpg|ui/[\w.-]+\.(?:js|css|html|png)|native/\w+\.ps1|[\w.-]+\.(?:dll|exe|ico|cs|json|txt|ps1))$' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Проверьте состав установщика $relative"}
         if($file.Extension -eq '.ps1'){
             $errors=$null
             $null=[Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$null,[ref]$errors)

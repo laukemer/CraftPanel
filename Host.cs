@@ -170,6 +170,27 @@ internal sealed class CraftPanel : Form {
             core.NewWindowRequested+=(s,a)=>a.Handled=true;
             core.PermissionRequested+=(s,a)=>a.State=CoreWebView2PermissionState.Deny;
             core.DownloadStarting+=(s,a)=>a.Cancel=true;
+            var previousState=WindowState;
+            var previousBounds=Bounds;
+            var previousBorder=FormBorderStyle;
+            bool galleryFull=false;
+            core.ContainsFullScreenElementChanged+=(s,a)=>{
+                if (galleryFull==core.ContainsFullScreenElement || IsDisposed) return;
+                galleryFull=core.ContainsFullScreenElement;
+                if(galleryFull) {
+                    var screen=Screen.FromControl(this);
+                    previousState=WindowState;
+                    previousBounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
+                    previousBorder=FormBorderStyle;
+                    WindowState=FormWindowState.Normal;
+                    FormBorderStyle=FormBorderStyle.None;
+                    Bounds=screen.Bounds;
+                } else {
+                    FormBorderStyle=previousBorder;
+                    Bounds=previousBounds;
+                    WindowState=previousState;
+                }
+            };
             core.WebMessageReceived+=Message;
             clock.Tick+=Scheduled;clock.Start();
             core.Navigate(Document);
@@ -260,10 +281,10 @@ internal sealed class CraftPanel : Form {
             var req=Json.Deserialize<Dictionary<string,object>>(body);
             id=Convert.ToInt32(req["id"]);
             string op=(string)req["op"];
-            const string allowed="library inspect attach detach pickExisting pickNew state schema catalog start stop restart command stats progress pause plan generate continue settings profile log backup verify restore diagnostics reset update check copy open firewall eula projectSite acceptLicense javaInstall setHeap switchWorld itemsCatalog wizardMeta wizardCheck wizardCreate wizardProgress contentList contentCheck contentSearch contentInstall contentManage contentUpgrade contentRollback contentDetails pickJar pickPack pickBackup pickWorld pickStorage pickExport pickTheme wizardCancel wizardBuilds engineCheck engineUpdate netStatus netPublic netProbe netInstall netControl netSave netBind netMap netClaim netAgentInfo vaultRename vaultDelete vaultImport vaultExport vaultSettings backupClone scheduleSave fileList fileRead fileSave worldImport themeList themeImport themeExport themeRemove themeCreate packSearch packVersions packInspect packMeta packUpdate crossplayCheck crossplayInstall migrateInfo migrateCheck migratePlan migrateApply migrateUndo appUpdate appInstall";
+            const string allowed="library inspect attach detach pickExisting pickNew state schema catalog start stop restart command stats progress pause plan generate continue settings profile log backup verify restore diagnostics reset update check copy open firewall eula projectSite acceptLicense javaInstall setHeap switchWorld itemsCatalog wizardMeta wizardCheck wizardCreate wizardProgress contentList contentCheck contentSearch contentInstall contentManage contentUpgrade contentRollback contentDetails pickJar pickPack pickBackup pickWorld pickStorage pickExport pickTheme wizardCancel wizardBuilds engineCheck engineUpdate netStatus netPublic netProbe netInstall netControl netSave netBind netMap netClaim netAgentInfo vaultRename vaultDelete vaultImport vaultExport vaultSettings backupClone scheduleSave fileList fileRead fileSave worldImport themeList themeImport themeExport themeRemove themeCreate packSearch packVersions packInspect packMeta packUpdate crossplayCheck crossplayInstall migrateInfo migrateCheck migratePlan migrateApply migrateUndo appUpdate appInstall serverConfig serverRuntime serverRules modeInfo modeSave seedCatalog seedPlan seedApply";
             if(Array.IndexOf(allowed.Split(' '),op)<0) throw new ArgumentException("Неизвестная операция.");
             bool poll=op=="state" || op=="schema" || op=="catalog" || op=="library" || op=="wizardProgress";
-            var reads=new[]{"contentSearch","contentDetails","contentList","contentCheck","itemsCatalog","wizardMeta","wizardCheck","wizardCancel","wizardBuilds","engineCheck","netStatus","netPublic","netProbe","netAgentInfo","fileList","fileRead","themeList","packSearch","packVersions","packInspect","packMeta","crossplayCheck","appUpdate","migrateCheck","migrateInfo","migratePlan","eula","projectSite"};
+            var reads=new[]{"contentSearch","contentDetails","contentList","contentCheck","itemsCatalog","wizardMeta","wizardCheck","wizardCancel","wizardBuilds","engineCheck","netStatus","netPublic","netProbe","netAgentInfo","fileList","fileRead","themeList","packSearch","packVersions","packInspect","packMeta","crossplayCheck","appUpdate","serverConfig","modeInfo","seedCatalog","seedPlan","migrateCheck","migrateInfo","migratePlan","eula","projectSite"};
             if(!poll && Array.IndexOf(reads,op)<0 && op!="open" && op!="copy" && op!="plan" && op!="log") {
                 if(clockBusy || runningAction) throw new InvalidOperationException("Уже выполняется другая операция.");
                 exclusive=true; runningAction=true;

@@ -38,6 +38,39 @@ $Schema=[ordered]@{
     'require-resource-pack'=@('Требовать установку набора','Ресурсы')
     'bug-report-link'=@('HTTPS-адрес для ошибок','Ресурсы',2048)
 }
+# The bridge also imports this file once before it has selected a server.
+if($Version -and !$Server.legacy -and (Get-GameBaseline $Version) -lt [version]'1.21.9'){
+    $gameVersion=Get-GameBaseline $Version
+    $features=Get-GameFeatures $Version
+    if($gameVersion -ge [version]'1.4.2'){$Schema['enable-command-block']=@('Командные блоки','Основные')}
+    if(!$features.spawn){$Schema.Remove('spawn-protection')}
+    if(!$features.forceMode){$Schema.Remove('force-gamemode')}
+    if(!$features.idle){$Schema.Remove('player-idle-timeout')}
+    if(!$features.opLevel){$Schema.Remove('op-permission-level')}
+    if(!$features.hidden){$Schema.Remove('hide-online-players')}
+    if($gameVersion -ge [version]'1.0'){
+        $Schema['spawn-monsters']=@('Появление монстров','Основные')
+        if($gameVersion -lt [version]'1.21.2'){
+            $Schema['spawn-animals']=@('Появление животных','Основные')
+            $Schema['spawn-npcs']=@('Появление жителей','Основные')
+        }
+    }
+    if($gameVersion -lt [version]'1.16.2'){$Schema.Remove('entity-broadcast-range-percentage')}
+    if($gameVersion -lt [version]'1.18'){
+        $Schema['level-type']=@('Тип нового мира','Генерация','default','flat')
+        if($features.large_biomes){$Schema['level-type']+='largeBiomes'}
+        if($features.amplified){$Schema['level-type']+='amplified'}
+    }
+    if($gameVersion -lt [version]'1.13'){
+        $Schema['gamemode']=@('Игровой режим','Основные','0','1')
+        if($features.adventure){$Schema['gamemode']+='2'}
+        if($features.spectator){$Schema['gamemode']+='3'}
+        $Schema['difficulty']=@('Сложность','Основные','0','1','2','3')
+    }
+}
+function Test-PanelModes {
+    return ($Server.major -ge 8 -and $Core -notin 'Bedrock','PocketMine-MP','PowerNukkitX','Velocity','BungeeCord','Waterfall' -and (Get-GameBaseline $Version) -ge [version]'1.0')
+}
 function ConvertFrom-PanelText([string]$Value) {
     return [regex]::Replace($Value,'\\(?:u[0-9A-Fa-f]{4}|.)',{
         param($m)
@@ -49,6 +82,18 @@ function Get-PanelProperties {
     $out=@{}
     if (!$Server.legacy){
         $out=@{'server-port'=[string]$ServerPort;motd=$Server.name;'max-players'='20';'view-distance'='10';'simulation-distance'='10';gamemode='survival';difficulty='easy';hardcore='false';'white-list'='false';'online-mode'='true';'spawn-protection'='16'}
+        foreach($key in 'spawn-monsters','spawn-animals','spawn-npcs'){
+            if($Schema.Contains($key)){$out[$key]='true'}
+        }
+        if(!$Schema.Contains('simulation-distance')){$out.Remove('simulation-distance')}
+        $out['level-type']=$Schema['level-type'][2]
+        $out.gamemode=$Schema.gamemode[2]
+        $out.difficulty=$Schema.difficulty[3]
+        $out['generate-structures']='true'
+        if($Schema.Contains('force-gamemode')){$out['force-gamemode']='false'}
+        if(!$Schema.Contains('spawn-protection')){$out.Remove('spawn-protection')}
+        if($Schema.Contains('pvp')){$out['pvp']='true'}
+        if($Schema.Contains('enable-command-block')){$out['enable-command-block']='false'}
         if(![IO.File]::Exists("$Root\server.properties")){return $out}
     }
     foreach ($line in [IO.File]::ReadAllLines("$Root\server.properties")) {
@@ -81,38 +126,42 @@ function Test-PanelValue([string]$Name,[string]$Value) {
 }
 function Save-PanelOptions($Request) {
     $guard=Enter-McLock
-    try {
-        if (Test-Path -LiteralPath "$State\update.pending") { throw 'Сначала завершите обслуживание.' }
-        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-        if ($Request.op -eq 'profile') {
-            $mode=[string]$Request.mode
-            if (!$Profiles.ContainsKey($mode)) { throw 'Неизвестный профиль' }
-            foreach ($key in $Profiles[$mode].Keys) {
-                if ([string]$Profiles[$mode][$key] -cne [string]$Request.before.$key) { throw 'Профиль изменён извне. Обновите страницу.' }
-            }
-            $old=ConvertTo-Json $Profiles -Depth 4
-            Set-McProfileValues $mode $Request.values
-            Save-McText "$Root\backups\profiles-$stamp.json" $old
-            Save-McText $ProfilePath (ConvertTo-Json $Profiles -Depth 4)
-            return "Профиль $mode сохранён. Изменения вступят в силу при запуске."
+    try {return Save-PanelOptionsLocked $Request} finally { $guard.Dispose() }
+}
+function Save-PanelOptionsLocked($Request) {
+    if (Test-Path -LiteralPath "$State\update.pending") { throw 'Сначала завершите обслуживание.' }
+    $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    if ($Request.op -eq 'profile') {
+        $mode=[string]$Request.mode
+        if (!$Profiles.ContainsKey($mode)) { throw 'Неизвестный профиль' }
+        foreach ($key in $Profiles[$mode].Keys) {
+            if ([string]$Profiles[$mode][$key] -cne [string]$Request.before.$key) { throw 'Профиль изменён извне. Обновите страницу.' }
         }
-        $path="$Root\server.properties"
-        $data=Read-MetaText $path
-        $current=Get-PanelProperties
-        foreach ($item in $Request.values.PSObject.Properties) {
-            $key=$item.Name
-            $value=[string]$item.Value
-            Test-PanelValue $key $value
-            if ($current[$key] -cne $Request.before.$key) { throw 'Настройки изменились извне. Обновите страницу.' }
-            $pattern='(?m)^'+[regex]::Escape($key)+'=[^\r\n]*'
-            if (!$Server.legacy -and ![regex]::IsMatch($data,$pattern)) { $data+=[Environment]::NewLine+$key+'='+[Environment]::NewLine }
-            if ([regex]::Matches($data,$pattern).Count -ne 1) { throw "Значение $key отсутствует или встречается дважды." }
-            $value=[regex]::Replace($value,'[^\x21-\x7e]|[\\:=]',{param($m) '\u{0:x4}' -f [int][char]$m.Value})
-            $data=[regex]::Replace($data,$pattern,($key+'='+$value.Replace('$','$$')))
-        }
-        if ([IO.File]::Exists($path)){[IO.File]::Copy($path,"$Root\backups\settings-$stamp.properties")}
-        if (!$Server.legacy -and $Request.values.'server-port'){$Server.port=[int]$Request.values.'server-port';Save-Registered $Server}
-        Save-McText $path $data
-        return 'Настройки сохранены. Предыдущий файл находится в backups.'
-    } finally { $guard.Dispose() }
+        $old=ConvertTo-Json $Profiles -Depth 4
+        Set-McProfileValues $mode $Request.values
+        Save-McText "$Root\backups\profiles-$stamp.json" $old
+        Save-McText $ProfilePath (ConvertTo-Json $Profiles -Depth 4)
+        return "Профиль $mode сохранён. Изменения вступят в силу при запуске."
+    }
+    $path="$Root\server.properties"
+    $data=Read-MetaText $path
+    $current=Get-PanelProperties
+    if($data -match '\r(?!\n)' -or $data -match '(?m)^[ \t\f]+[^ \t\f#!\r\n]'){throw 'Неоднозначная запись в server.properties. Уберите отступы перед ключами и проверьте переносы строк.'}
+    if($data -match '(?m)\\\r?$' -or $data -match '(?im)^[^#!\r\n=]*\\[^=\r\n]*='){throw 'Многострочные свойства или экранированные ключи требуют ручной проверки server.properties.'}
+    foreach ($item in $Request.values.PSObject.Properties) {
+        $key=$item.Name
+        $value=[string]$item.Value
+        Test-PanelValue $key $value
+        if ($current[$key] -cne $Request.before.$key) { throw 'Настройки изменились извне. Обновите страницу.' }
+        $pattern='(?m)^'+[regex]::Escape($key)+'=[^\r\n]*'
+        if($data -match ('(?m)^[ \t]*'+[regex]::Escape($key)+'(?:[ \t\f]|:|\r?$)')){throw "Неоднозначная запись $key в server.properties."}
+        if (!$Server.legacy -and ![regex]::IsMatch($data,$pattern)) { $data+=[Environment]::NewLine+$key+'='+[Environment]::NewLine }
+        if ([regex]::Matches($data,$pattern).Count -ne 1) { throw "Значение $key отсутствует или встречается дважды." }
+        $value=[regex]::Replace($value,'[^\x21-\x7e]|[\\:=]',{param($m) '\u{0:x4}' -f [int][char]$m.Value})
+        $data=[regex]::Replace($data,$pattern,($key+'='+$value.Replace('$','$$')))
+    }
+    if ([IO.File]::Exists($path)){[IO.File]::Copy($path,"$Root\backups\settings-$stamp.properties")}
+    if (!$Server.legacy -and $Request.values.'server-port'){$Server.port=[int]$Request.values.'server-port';Save-Registered $Server}
+    Save-McText $path $data
+    return 'Настройки сохранены. Предыдущий файл находится в backups.'
 }

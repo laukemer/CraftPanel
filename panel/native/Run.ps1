@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('BALANCED','PERFORMANCE','ULTRA_DISTANCE')][string]$Mode = 'BALANCED',
+    [ValidateSet('BALANCED','PERFORMANCE','ULTRA_DISTANCE','TUNED')][string]$Mode = 'BALANCED',
     [switch]$Local
 )
 . "$PSScriptRoot\Common.ps1"
@@ -59,7 +59,17 @@ function Start-McProcess {
     [CmdletBinding(SupportsShouldProcess)]
     param([string]$Mode, [switch]$Local)
     if (!$PSCmdlet.ShouldProcess($Root,"Запустить $Mode")) { return }
-    $p = $Profiles[$Mode]
+    if($Mode -eq 'TUNED'){
+        . "$PSScriptRoot\..\Library.ps1"
+        . "$PSScriptRoot\..\Performance.ps1"
+        $Server=Get-Registered $env:CRAFT_SERVER
+        if(!$Server.legacy -or $Server.path -ne $Root -or $Server.version -ne '26.4' -or !$Server.tuning){throw 'Проверьте выбранный режим Fabric 26.4.'}
+        $p=ConvertTo-ModeValues $Server.tuning.values (Get-ModeFields $Server)
+        $jvm=Get-TunedJvm $p 25 $p.Heap
+    }else{
+        $p = $Profiles[$Mode]
+        $jvm="-Xms2G -Xmx$($p.Heap)G -XX:+UseZGC -XX:ActiveProcessorCount=$($p.Cpu)"
+    }
     $ip = if ($Local) { '127.0.0.1' } else { Get-McIp }
     if ($ip -eq '127.0.0.1') { Write-Warning 'Локальный режим. Друзья подключиться не смогут.' }
     $memory = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
@@ -86,7 +96,7 @@ function Start-McProcess {
     if (Select-String -Quiet -LiteralPath "$Root\server.properties" -Pattern '^online-mode=false$') {
         Write-Warning 'Проверка аккаунтов отключена. Любой участник общей сети может выбрать чужой ник. Не выдавайте OP.'
     }
-    $argsJvm = "-Xms2G -Xmx$($p.Heap)G -XX:+UseZGC -XX:ActiveProcessorCount=$($p.Cpu) -Xlog:gc*,safepoint:file=logs/gc.log:time,uptime,level,tags:filecount=4,filesize=8M -cp tools\guard;fabric-server-launch.jar ServerConsole nogui"
+    $argsJvm = "$jvm -Xlog:gc*,safepoint:file=logs/gc.log:time,uptime,level,tags:filecount=4,filesize=8M -cp tools\guard;fabric-server-launch.jar ServerConsole nogui"
     if (![IO.File]::Exists("$Root\tools\guard\ServerConsole.class")) { throw 'Отсутствует tools\guard\ServerConsole.class. Восстановите папку tools из копии.' }
     $info = [Diagnostics.ProcessStartInfo]::new($Java,$argsJvm)
     $info.WorkingDirectory = $Root
@@ -101,7 +111,7 @@ function Start-McProcess {
     $outStream = $null
     $errStream = $null
     $read = $null
-    Write-Information -InformationAction Continue -MessageData "$Mode  |  Java 25, ZGC 2–$($p.Heap) ГиБ  |  Чанки $($p.View) / симуляция $($p.Sim) / LOD до $($p.Lod)"
+    Write-Information -InformationAction Continue -MessageData "$Mode  |  Java 25 ($jvm)  |  Чанки $($p.View) / симуляция $($p.Sim) / LOD до $($p.Lod)"
     Write-Information -InformationAction Continue -MessageData "Запуск $($ip):25565. Не закрывайте окно. Для остановки используйте STOP.bat."
     try {
         $outStream = New-ConsoleLog 'console.log'

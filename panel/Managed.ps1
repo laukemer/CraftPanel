@@ -44,9 +44,15 @@ function Start-GameServer {
     if($min -lt 0 -or $min -gt $heap){throw 'Стартовая память превышает лимит.'}
     $startMb=if($min){$min*1024}else{512}
     $options="-Xms$($startMb)M -Xmx$($heap)G -Dfile.encoding=UTF-8 "
-    if($engine.gc -eq 'g1'){$options+='-XX:+UseG1GC '}
-    if($engine.gc -eq 'zgc'){$options+='-XX:+UseZGC '}
-    if([int]$engine.cpu -in 1..128){$options+="-XX:ActiveProcessorCount=$([int]$engine.cpu) "}
+    if($Server.tuning -and !$isProxy -and !$isUdp){
+        . "$PSScriptRoot\Performance.ps1"
+        $options=(Get-TunedJvm $Server.tuning.values $Server.major $heap)+' -Dfile.encoding=UTF-8 '
+    }else{
+        if($engine.gc -eq 'g1'){$options+='-XX:+UseG1GC '}
+        if($engine.gc -eq 'zgc' -and [int]$Server.major -ge 16){$options+='-XX:+UseZGC '}
+        if([int]$Server.major -ge 11 -and [int]$engine.cpu -in 1..128){$options+="-XX:ActiveProcessorCount=$([int]$engine.cpu) "}
+    }
+    if(!$isProxy -and !$isUdp){$options+=Get-GameLogOptions $Root $Version $Core $engine}
     if ($isNative){
         $target=if($Core -eq 'Bedrock'){'bedrock_server.exe'}else{'PocketMine-MP.phar'}
         $options=if($Core -eq 'Bedrock'){''}else{'-c "bin\php\php.ini" "PocketMine-MP.phar" --no-wizard --disable-ansi'}
@@ -80,6 +86,8 @@ function Start-GameServer {
         $s=[ordered]@{Id=$guid;Start=$proc.StartTime.ToUniversalTime().Ticks.ToString();JavaPid=$proc.Id;ManagerPid=$PID
             ManagerStart=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks.ToString();Address=$ServerIP;Mode='MANAGED';Ready=$false}
         Save-McText $SessionFile ($s|ConvertTo-Json)
+        $oldLogs=(!$isUdp -and !$isProxy -and (Get-GameBaseline $Version) -lt [version]'1.7')
+        $saveCommand=if(!$isUdp -and !$isProxy -and (Get-GameBaseline $Version) -lt [version]'1.9'){'save-all'}else{'save-all flush'}
         $stopping=$false
         $nextCheck=[datetime]::Now
         while(!$proc.WaitForExit(220)){
@@ -88,9 +96,18 @@ function Start-GameServer {
                 $source="$Root\logs\console.log"
                 if ([IO.File]::GetLastWriteTimeUtc($Latest) -ge $proc.StartTime.ToUniversalTime().AddSeconds(-1)){$source=$Latest}
                 $tail=Get-Content -LiteralPath $source -Encoding UTF8 -Tail 120
+                if($oldLogs){
+                    # Old Vanilla logs to stderr and server.log in the server root.
+                    $tail=@($tail)+@(Get-Content -LiteralPath "$Root\logs\java-stderr.log" -Encoding UTF8 -Tail 120)
+                    $oldLog="$Root\server.log"
+                    if([IO.File]::Exists($oldLog) -and !([IO.File]::GetAttributes($oldLog) -band [IO.FileAttributes]::ReparsePoint) -and
+                       [IO.File]::GetLastWriteTimeUtc($oldLog) -ge $proc.StartTime.ToUniversalTime()){
+                        $tail+=@(Get-Content -LiteralPath $oldLog -Encoding UTF8 -Tail 120)
+                    }
+                }
                 $ready=$false
                 if($isUdp){$ready=[bool](Get-NetUDPEndpoint -LocalPort $ServerPort -OwningProcess $proc.Id -ErrorAction SilentlyContinue)}
-                elseif($isProxy -or ($tail -match 'Done \([\d.,]+s\)!')){$ready=[bool](Get-NetTCPConnection -LocalPort $ServerPort -State Listen -OwningProcess $proc.Id -ErrorAction SilentlyContinue)}
+                elseif($isProxy -or ($tail -match 'Done \([\d.,]+n?s\)!')){$ready=[bool](Get-NetTCPConnection -LocalPort $ServerPort -State Listen -OwningProcess $proc.Id -ErrorAction SilentlyContinue)}
                 if ($ready){
                     $s.Ready=$true
                     Save-McText $SessionFile ($s|ConvertTo-Json)
@@ -106,14 +123,14 @@ function Start-GameServer {
                     $line=Read-MetaText $file
                     if($stopping){throw 'Идёт остановка.'}
                     if($line -eq 'stop'){
-                        if($s.Ready -and !$isUdp -and !$isProxy){Send-GameLine 'save-all flush'}
+                        if($s.Ready -and !$isUdp -and !$isProxy){Send-GameLine $saveCommand}
                         if($isProxy -and $Core -ne 'Velocity'){Send-GameLine 'end'}else{Send-GameLine 'stop'}
                         $stopping=$true
                     } elseif(!$s.Ready){throw 'Сервер запускается.'}
                     elseif($line -match '^console ([^\r\n\x00]{1,30000})\z'){Send-GameLine $Matches[1]}
                     elseif($line -eq 'stats'){
                         if($isProxy){Send-GameLine 'glist'}else{Send-GameLine 'list'}
-                        if(!$isUdp -and !$isProxy -and [version]($Version -replace '-.+$','') -ge [version]'1.20.3'){Send-GameLine 'tick query'}
+                        if(!$isUdp -and !$isProxy -and (Get-GameBaseline $Version) -ge [version]'1.20.3'){Send-GameLine 'tick query'}
                         if ($Core -in 'Paper','Purpur','Spigot','Folia'){Send-GameLine 'tps';Send-GameLine 'mspt'}
                         if(Get-ChildItem -LiteralPath "$Root\mods" -Filter 'spark*.jar' -ErrorAction SilentlyContinue){Send-GameLine 'spark tps'}
                     } else {throw 'Команда не поддерживается.'}
@@ -137,7 +154,11 @@ function Start-GameServer {
 }
 try {
     $guard=Enter-McLock
-    try {Save-McText "$Root\logs\panel-launch.log" "Minecraft $Version $Core";Start-GameServer}
+    try {
+        if(Test-Path -LiteralPath "$State\update.pending"){throw 'Обслуживание не завершено. Проверьте .craftpanel\update.pending.'}
+        Save-McText "$Root\logs\panel-launch.log" "Minecraft $Version $Core"
+        Start-GameServer
+    }
     finally{$guard.Dispose()}
 } catch {
     Save-McText "$Root\logs\panel-launch.log" $_.Exception.Message

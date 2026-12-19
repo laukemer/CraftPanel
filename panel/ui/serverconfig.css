@@ -1,0 +1,11 @@
+.sc-section,.sc-section form{min-width:0}
+.sc-status,.sc-status>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sc-status{justify-content:space-between}
+.sc-status svg{color:var(--accent)}
+.sc-runtime{grid-template-columns:minmax(0,2fr) minmax(185px,1fr)}
+.sc-runtime input,.sc-runtime select{min-width:0;width:100%;text-overflow:ellipsis}
+.sc-java p{margin:10px 0 0;overflow-wrap:anywhere}
+.sc-rules{grid-template-columns:repeat(auto-fit,minmax(min(395px,100%),1fr))}
+.sc-rule{flex-wrap:wrap;gap:12px}
+.sc-rule .row{flex-wrap:wrap}
+@media(max-width:840px){.sc-runtime{grid-template-columns:minmax(0,1fr)}}
