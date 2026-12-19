@@ -271,10 +271,12 @@ internal sealed class CraftPanel : Form {
             if(op=="appUpdate"){
                 if(postUpdate&&!bootConfirmed&&(string)req["action"]=="startup"){
                     if(!libraryReady){switching=true;BeginInvoke(new Action(Close));return;}
+#if QA
+                    File.WriteAllText(Path.Combine(Data,"confirmed.txt"),BuildInfo.Version);
+#endif
                     using(var ev=EventWaitHandle.OpenExisting(@"Local\CraftPanelReady-"+Process.GetCurrentProcess().Id))ev.Set();
                     bootConfirmed=true;bootTimer.Stop();Enabled=true;
 #if QA
-                    File.WriteAllText(Path.Combine(Data,"confirmed.txt"),BuildInfo.Version);
                     switching=true;BeginInvoke(new Action(Close));return;
 #endif
                 }
