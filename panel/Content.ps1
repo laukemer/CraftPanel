@@ -236,7 +236,9 @@ function Invoke-ContentOperation($Request) {
         return @{releases=$list}
     }
     if ($Request.op -eq 'contentCheck') {
-        Read-ContentInventory
+        # Edits and dependency checks below still need the complete inventory.
+        if (!$Request.file) {throw 'Нужен включённый компонент.'}
+        Read-ContentInventory -OnlyFile $Request.file
         $entry=$cp.inventory[[string]$Request.file]
         if (!$entry -or !$entry.enabled) {throw 'Нужен включённый компонент.'}
         return Get-ContentUpdate $entry

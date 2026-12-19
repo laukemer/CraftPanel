@@ -7,6 +7,10 @@ $script:EngineUDP=@('Bedrock','PocketMine-MP','PowerNukkitX')
 $script:EngineNative=@('Bedrock','PocketMine-MP')
 $script:EnginePaper=@('Paper','Folia','Velocity')
 function Get-EngineMeta([string]$Url,[switch]$Xml,[string]$Sha1='') {
+    # Catalog state belongs to one read-only request. Reuse just its fresh Mojang
+    # manifest across provider, game and build lookups, never a stale fallback.
+    $reuseManifest=$EngineCatalogState -and !$script:NoEngineCache -and !$Sha1 -and !$Xml -and $Url -ceq $script:GameManifest
+    if($reuseManifest -and $EngineCatalogState.manifest){return $EngineCatalogState.manifest}
     $dir=Join-Path $script:WizardBase 'Engines'
     $null=[IO.Directory]::CreateDirectory($dir)
     Test-WizardPath $dir
@@ -25,7 +29,9 @@ function Get-EngineMeta([string]$Url,[switch]$Xml,[string]$Sha1='') {
         try {
             $body=[IO.File]::ReadAllText($path)
             if($Xml){return $body}
-            return (ConvertFrom-Json -InputObject $body -ErrorAction Stop)
+            $parsed=ConvertFrom-Json -InputObject $body -ErrorAction Stop
+            if($reuseManifest){$EngineCatalogState.manifest=$parsed}
+            return $parsed
         }catch{$cached=$false}
     }
     try{
@@ -51,6 +57,7 @@ function Get-EngineMeta([string]$Url,[switch]$Xml,[string]$Sha1='') {
         }catch [IO.IOException]{}finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
     }
     if($Xml){return $body}
+    if($reuseManifest){$EngineCatalogState.manifest=$parsed}
     return $parsed
 }
 function Get-EngineAsset($Asset,[string]$Repo) {

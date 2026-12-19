@@ -1,12 +1,33 @@
-﻿Add-Type -AssemblyName System.IO.Compression
+﻿param([switch]$DeferredContext)
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$BackupRoot=Join-Path $Root 'backups'
+if (!$DeferredContext) { $BackupRoot=Join-Path $Root 'backups' }
 function Get-McArchiveFile([string]$Path) {
     $item=Get-Item -LiteralPath $Path -Force
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Ссылка в составе копии $Path. Архивация приостановлена." }
-    if ($item.PSIsContainer) {
-        foreach ($child in $item.EnumerateFileSystemInfos()) { Get-McArchiveFile $child.FullName }
-    } elseif ($item.Name -ne 'session.lock') { $item }
+    # Keep one enumerator per directory depth. Children already have attributes.
+    $walk=[Collections.Generic.Stack[Collections.IEnumerator]]::new()
+    try {
+        while ($item) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Ссылка в составе копии $($item.FullName). Архивация приостановлена." }
+            if ($item -is [IO.DirectoryInfo]) {
+                $walk.Push($item.EnumerateFileSystemInfos().GetEnumerator())
+            } elseif ($item.Name -ne 'session.lock') { $item }
+            $item=$null
+            while ($walk.Count) {
+                if ($walk.Peek().MoveNext()) { $item=$walk.Peek().Current;break }
+                $walk.Pop().Dispose()
+            }
+        }
+    } finally { while ($walk.Count) { $walk.Pop().Dispose() } }
+}
+function Assert-McArchiveSource([string]$Path,[string]$Base) {
+    # The inventory may be old by the time the backup or import reaches a file.
+    if (!$Path.StartsWith("$Base\",[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFullPath($Path) -ne $Path -or [IO.Path]::GetFileName($Path) -eq 'session.lock') {throw "Недопустимый путь $Path"}
+    $current=$Base
+    foreach ($part in $Path.Substring($Base.Length).Split('\')) {
+        if ($part) { $current=[IO.Path]::Combine($current,$part) }
+        if ([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) {throw "Ссылка в составе копии $current. Архивация приостановлена."}
+    }
 }
 function Get-McBackup {
     if(![IO.Directory]::Exists($BackupRoot)){return}
@@ -69,6 +90,7 @@ function New-McBackup {
     try {
         foreach ($item in $items) {
             $rel=$item.FullName.Substring($Root.Length+1).Replace('\','/')
+            Assert-McArchiveSource $item.FullName $Root
             $src=[IO.File]::Open($item.FullName,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
             try{
                 $hashes[$rel]=(Get-FileHash -InputStream $src -Algorithm SHA256).Hash

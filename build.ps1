@@ -27,5 +27,5 @@ $icon.Save($stream)
 $stream.Dispose()
 $bmp.Save("$dest\ui\icon.png",[Drawing.Imaging.ImageFormat]::Png)
 $icon.Dispose();$bmp.Dispose()
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "/out:$dest\CraftPanel.exe" "/win32icon:$dest\app.ico" $compilerFlags "$rootDir\Host.cs" "$rootDir\UpdateClient.cs" $infoPath
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "/out:$dest\CraftPanel.exe" "/win32icon:$dest\app.ico" $compilerFlags "$rootDir\Host.cs" "$rootDir\UpdateClient.cs" "$dest\LogTail.cs" $infoPath
 if ($LASTEXITCODE) {throw 'Ошибка сборки.'}

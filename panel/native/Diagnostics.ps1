@@ -1,5 +1,5 @@
-﻿param([switch]$FunctionsOnly)
-. "$PSScriptRoot\Common.ps1"
+﻿param([switch]$FunctionsOnly,[switch]$DeferredContext)
+. "$PSScriptRoot\Common.ps1" -DeferredContext:$DeferredContext
 function Read-StatusInt($stream) {
     $v=0
     for ($i=0; $i -lt 5; $i++) {
@@ -36,7 +36,7 @@ function Get-McStatus([string]$ip) {
         return $Utf.GetString($buf) | ConvertFrom-Json
     } finally { $c.Dispose() }
 }
-if ($FunctionsOnly) { return }
+if ($FunctionsOnly -or $DeferredContext) { return }
 $ip=Get-McIp
 $mem=(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
 Write-Information -InformationAction Continue -MessageData ('Свободно ОЗУ {0:N1} ГиБ, диск {1:N1} ГиБ.' -f ($mem/1GB),((Get-McFree)/1GB))

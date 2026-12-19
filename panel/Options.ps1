@@ -1,73 +1,76 @@
 ﻿# Only these properties may leave this process or be edited by the UI.
-$Schema=[ordered]@{
-    'motd'=@('Описание сервера','Основные',256)
-    'max-players'=@('Максимум игроков','Основные',1,500)
-    'gamemode'=@('Игровой режим','Основные','survival','creative','adventure','spectator')
-    'difficulty'=@('Сложность','Основные','peaceful','easy','normal','hard')
-    'hardcore'=@('Хардкор','Основные')
-    'force-gamemode'=@('Задавать режим при входе','Основные')
-    'allow-flight'=@('Разрешить полёт','Основные')
-    'spawn-protection'=@('Защита спавна, блоков','Основные',0,10000)
-    'player-idle-timeout'=@('Отключать за простой, мин · 0 выкл.','Основные',0,10080)
-    'online-mode'=@('Проверять аккаунты Minecraft','Доступ')
-    'enforce-secure-profile'=@('Требовать защищённый профиль','Доступ')
-    'white-list'=@('Белый список','Доступ')
-    'enforce-whitelist'=@('Отключать исключённых из списка','Доступ')
-    'hide-online-players'=@('Скрывать имена в списке серверов','Доступ')
-    'broadcast-console-to-ops'=@('Сообщать операторам о командах','Доступ')
-    'op-permission-level'=@('Уровень прав новых операторов','Доступ',1,4)
-    'function-permission-level'=@('Уровень прав функций','Доступ',1,4)
-    'enable-code-of-conduct'=@('Запрашивать согласие с правилами','Доступ')
-    'chat-spam-threshold-seconds'=@('Порог спама в чате, с','Доступ',0,3600)
-    'command-spam-threshold-seconds'=@('Порог спама командами, с','Доступ',0,3600)
-    'generate-structures'=@('Генерировать структуры','Генерация')
-    'level-type'=@('Тип нового мира','Генерация','minecraft:normal','minecraft:flat','minecraft:large_biomes','minecraft:amplified','minecraft:single_biome_surface')
-    'max-world-size'=@('Размер мира, блоков','Генерация',1,29999984)
-    'region-file-compression'=@('Сжатие регионов','Генерация','deflate','lz4','none')
-    'entity-broadcast-range-percentage'=@('Дальность сущностей, %','Система',10,1000)
-    'max-tick-time'=@('Лимит одного тика, мс · −1 выкл.','Система',-1,2147483647)
-    'max-chained-neighbor-updates'=@('Цепочка обновлений блоков','Система',-1,2147483647)
-    'network-compression-threshold'=@('Сжатие сети, байт · −1 выкл.','Система',-1,2147483647)
-    'rate-limit'=@('Лимит пакетов · 0 выкл.','Система',0,2147483647)
-    'use-native-transport'=@('Нативный транспорт','Система')
-    'accepts-transfers'=@('Принимать переносы игроков','Система')
-    'resource-pack'=@('HTTPS-адрес набора','Ресурсы',2048)
-    'resource-pack-id'=@('UUID набора','Ресурсы',36)
-    'resource-pack-sha1'=@('SHA-1 набора','Ресурсы',40)
-    'resource-pack-prompt'=@('Приглашение к установке (JSON)','Ресурсы',512)
-    'require-resource-pack'=@('Требовать установку набора','Ресурсы')
-    'bug-report-link'=@('HTTPS-адрес для ошибок','Ресурсы',2048)
-}
-# The bridge also imports this file once before it has selected a server.
-if($Version -and !$Server.legacy -and (Get-GameBaseline $Version) -lt [version]'1.21.9'){
-    $gameVersion=Get-GameBaseline $Version
-    $features=Get-GameFeatures $Version
-    if($gameVersion -ge [version]'1.4.2'){$Schema['enable-command-block']=@('Командные блоки','Основные')}
-    if(!$features.spawn){$Schema.Remove('spawn-protection')}
-    if(!$features.forceMode){$Schema.Remove('force-gamemode')}
-    if(!$features.idle){$Schema.Remove('player-idle-timeout')}
-    if(!$features.opLevel){$Schema.Remove('op-permission-level')}
-    if(!$features.hidden){$Schema.Remove('hide-online-players')}
-    if($gameVersion -ge [version]'1.0'){
-        $Schema['spawn-monsters']=@('Появление монстров','Основные')
-        if($gameVersion -lt [version]'1.21.2'){
-            $Schema['spawn-animals']=@('Появление животных','Основные')
-            $Schema['spawn-npcs']=@('Появление жителей','Основные')
+function New-PanelSchema {
+    $Schema=[ordered]@{
+        'motd'=@('Описание сервера','Основные',256)
+        'max-players'=@('Максимум игроков','Основные',1,500)
+        'gamemode'=@('Игровой режим','Основные','survival','creative','adventure','spectator')
+        'difficulty'=@('Сложность','Основные','peaceful','easy','normal','hard')
+        'hardcore'=@('Хардкор','Основные')
+        'force-gamemode'=@('Задавать режим при входе','Основные')
+        'allow-flight'=@('Разрешить полёт','Основные')
+        'spawn-protection'=@('Защита спавна, блоков','Основные',0,10000)
+        'player-idle-timeout'=@('Отключать за простой, мин · 0 выкл.','Основные',0,10080)
+        'online-mode'=@('Проверять аккаунты Minecraft','Доступ')
+        'enforce-secure-profile'=@('Требовать защищённый профиль','Доступ')
+        'white-list'=@('Белый список','Доступ')
+        'enforce-whitelist'=@('Отключать исключённых из списка','Доступ')
+        'hide-online-players'=@('Скрывать имена в списке серверов','Доступ')
+        'broadcast-console-to-ops'=@('Сообщать операторам о командах','Доступ')
+        'op-permission-level'=@('Уровень прав новых операторов','Доступ',1,4)
+        'function-permission-level'=@('Уровень прав функций','Доступ',1,4)
+        'enable-code-of-conduct'=@('Запрашивать согласие с правилами','Доступ')
+        'chat-spam-threshold-seconds'=@('Порог спама в чате, с','Доступ',0,3600)
+        'command-spam-threshold-seconds'=@('Порог спама командами, с','Доступ',0,3600)
+        'generate-structures'=@('Генерировать структуры','Генерация')
+        'level-type'=@('Тип нового мира','Генерация','minecraft:normal','minecraft:flat','minecraft:large_biomes','minecraft:amplified','minecraft:single_biome_surface')
+        'max-world-size'=@('Размер мира, блоков','Генерация',1,29999984)
+        'region-file-compression'=@('Сжатие регионов','Генерация','deflate','lz4','none')
+        'entity-broadcast-range-percentage'=@('Дальность сущностей, %','Система',10,1000)
+        'max-tick-time'=@('Лимит одного тика, мс · −1 выкл.','Система',-1,2147483647)
+        'max-chained-neighbor-updates'=@('Цепочка обновлений блоков','Система',-1,2147483647)
+        'network-compression-threshold'=@('Сжатие сети, байт · −1 выкл.','Система',-1,2147483647)
+        'rate-limit'=@('Лимит пакетов · 0 выкл.','Система',0,2147483647)
+        'use-native-transport'=@('Нативный транспорт','Система')
+        'accepts-transfers'=@('Принимать переносы игроков','Система')
+        'resource-pack'=@('HTTPS-адрес набора','Ресурсы',2048)
+        'resource-pack-id'=@('UUID набора','Ресурсы',36)
+        'resource-pack-sha1'=@('SHA-1 набора','Ресурсы',40)
+        'resource-pack-prompt'=@('Приглашение к установке (JSON)','Ресурсы',512)
+        'require-resource-pack'=@('Требовать установку набора','Ресурсы')
+        'bug-report-link'=@('HTTPS-адрес для ошибок','Ресурсы',2048)
+    }
+    if($Version -and !$Server.legacy -and (Get-GameBaseline $Version) -lt [version]'1.21.9'){
+        $gameVersion=Get-GameBaseline $Version
+        $features=Get-GameFeatures $Version
+        if($gameVersion -ge [version]'1.4.2'){$Schema['enable-command-block']=@('Командные блоки','Основные')}
+        if(!$features.spawn){$Schema.Remove('spawn-protection')}
+        if(!$features.forceMode){$Schema.Remove('force-gamemode')}
+        if(!$features.idle){$Schema.Remove('player-idle-timeout')}
+        if(!$features.opLevel){$Schema.Remove('op-permission-level')}
+        if(!$features.hidden){$Schema.Remove('hide-online-players')}
+        if($gameVersion -ge [version]'1.0'){
+            $Schema['spawn-monsters']=@('Появление монстров','Основные')
+            if($gameVersion -lt [version]'1.21.2'){
+                $Schema['spawn-animals']=@('Появление животных','Основные')
+                $Schema['spawn-npcs']=@('Появление жителей','Основные')
+            }
+        }
+        if($gameVersion -lt [version]'1.16.2'){$Schema.Remove('entity-broadcast-range-percentage')}
+        if($gameVersion -lt [version]'1.18'){
+            $Schema['level-type']=@('Тип нового мира','Генерация','default','flat')
+            if($features.large_biomes){$Schema['level-type']+='largeBiomes'}
+            if($features.amplified){$Schema['level-type']+='amplified'}
+        }
+        if($gameVersion -lt [version]'1.13'){
+            $Schema['gamemode']=@('Игровой режим','Основные','0','1')
+            if($features.adventure){$Schema['gamemode']+='2'}
+            if($features.spectator){$Schema['gamemode']+='3'}
+            $Schema['difficulty']=@('Сложность','Основные','0','1','2','3')
         }
     }
-    if($gameVersion -lt [version]'1.16.2'){$Schema.Remove('entity-broadcast-range-percentage')}
-    if($gameVersion -lt [version]'1.18'){
-        $Schema['level-type']=@('Тип нового мира','Генерация','default','flat')
-        if($features.large_biomes){$Schema['level-type']+='largeBiomes'}
-        if($features.amplified){$Schema['level-type']+='amplified'}
-    }
-    if($gameVersion -lt [version]'1.13'){
-        $Schema['gamemode']=@('Игровой режим','Основные','0','1')
-        if($features.adventure){$Schema['gamemode']+='2'}
-        if($features.spectator){$Schema['gamemode']+='3'}
-        $Schema['difficulty']=@('Сложность','Основные','0','1','2','3')
-    }
+    return $Schema
 }
+$Schema=New-PanelSchema
 function Test-PanelModes {
     return ($Server.major -ge 8 -and $Core -notin 'Bedrock','PocketMine-MP','PowerNukkitX','Velocity','BungeeCord','Waterfall' -and (Get-GameBaseline $Version) -ge [version]'1.0')
 }

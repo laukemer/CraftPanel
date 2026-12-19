@@ -1,26 +1,31 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([switch]$DeferredContext)
+$ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
 Import-Module Microsoft.PowerShell.Management -ErrorAction Stop
-$Root = $env:CRAFT_PATH
-if (!$Root) { throw "Server path missing" }
-$State = Join-Path $Root 'state'
-$Java = Join-Path $Root 'runtime\jdk-25.0.5.1+2\bin\java.exe'
-$script:Latest = Join-Path $Root 'logs\latest.log'
-$SessionFile = Join-Path $State 'session.json'
-$Utf = [Text.UTF8Encoding]::new($false)
-$script:RuleName = 'Minecraft264-Radmin-Java25'
-$script:Profiles = @{
-    BALANCED = @{View=32; Sim=8; Heap=6; Cpu=8; Lod=64; Threads=2; Ratio='0.65'; Rate=5; Speed=350; Total=1400}
-    PERFORMANCE = @{View=32; Sim=6; Heap=6; Cpu=8; Lod=64; Threads=1; Ratio='0.50'; Rate=2; Speed=250; Total=900}
-    ULTRA_DISTANCE = @{View=32; Sim=8; Heap=8; Cpu=10; Lod=96; Threads=3; Ratio='0.70'; Rate=8; Speed=500; Total=2000}
+# Dot-source for a fresh request scope even when the bridge stays alive.
+function Initialize-McContext {
+    $Root = $env:CRAFT_PATH
+    if (!$Root) { throw "Server path missing" }
+    $State = Join-Path $Root 'state'
+    $Java = Join-Path $Root 'runtime\jdk-25.0.5.1+2\bin\java.exe'
+    $script:Latest = Join-Path $Root 'logs\latest.log'
+    $SessionFile = Join-Path $State 'session.json'
+    $Utf = [Text.UTF8Encoding]::new($false)
+    $script:RuleName = 'Minecraft264-Radmin-Java25'
+    $script:Profiles = @{
+        BALANCED = @{View=32; Sim=8; Heap=6; Cpu=8; Lod=64; Threads=2; Ratio='0.65'; Rate=5; Speed=350; Total=1400}
+        PERFORMANCE = @{View=32; Sim=6; Heap=6; Cpu=8; Lod=64; Threads=1; Ratio='0.50'; Rate=2; Speed=250; Total=900}
+        ULTRA_DISTANCE = @{View=32; Sim=8; Heap=8; Cpu=10; Lod=96; Threads=3; Ratio='0.70'; Rate=8; Speed=500; Total=2000}
+    }
+    if ($env:CRAFT_MODE -eq 'managed') {
+        $State="$Root\.craftpanel"; $SessionFile="$State\session.json";$Java=$Server.java
+        $ProfileLimits=@{}
+    } else {
+        . "$PSScriptRoot\PanelProfiles.ps1"
+        $ServerPort=25565;$LevelName='world'
+    }
 }
-if ($env:CRAFT_MODE -eq 'managed') {
-    $State="$Root\.craftpanel"; $SessionFile="$State\session.json";$Java=$Server.java
-    $ProfileLimits=@{}
-} else {
-    . "$PSScriptRoot\PanelProfiles.ps1"
-    $ServerPort=25565;$LevelName='world'
-}
+if (!$DeferredContext) { . Initialize-McContext }
 function New-ConsoleLog([string]$name) {
     $file=Join-Path "$Root\logs" $name
     if([IO.File]::Exists($file)){

@@ -26,6 +26,14 @@
 !/qa/*.ps1
 !/qa/*.cjs
 !/qa/ReleaseTest.cs
+!/qa/tailprobe/
+/qa/tailprobe/*
+!/qa/tailprobe/Cargo.toml
+!/qa/tailprobe/Cargo.lock
+!/qa/tailprobe/Probe.cs
+!/qa/tailprobe/src/
+/qa/tailprobe/src/*
+!/qa/tailprobe/src/main.rs
 /panel/*
 !/panel/*.ps1
 !/panel/*.cs

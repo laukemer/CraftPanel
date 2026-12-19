@@ -11,6 +11,8 @@
 
 ## Требования и поддержка
 
+[Аудит производительности и воспроизведение замеров 2.4.1](docs/ADR-0001.md) описывает работу фоновых процессов, тесты на двух серверах и ограничения замеров. Rust нужен только для дополнительного сравнительного теста.
+
 Актуальная Windows 10 или 11 x64, .NET Framework 4.8, Windows PowerShell 5.1, WebView2 и свободный диск. Оставляйте место под полный архив и дополнительную папку при миграции. Версия Java зависит от сборки. Можно использовать подходящую локальную Java или разрешить установку Temurin. Для BuildTools нужен Git. PocketMine-MP использует PHP. Ресурсы сервера зависят от его настроек и числа игроков.
 
 - Каталог включает Vanilla, CraftBukkit, Spigot, Paper, Purpur, Pufferfish, Folia, Leaves, Fabric, Quilt, Forge, NeoForge, Sponge, Mohist, Arclight, Magma, Banner, Velocity, BungeeCord, Waterfall, Bedrock Dedicated Server, PocketMine-MP и PowerNukkitX. Для Magma и Waterfall нужен собственный JAR. Состав и доступность старых веток зависят от источников. Для PaperMC укажите публичный контакт. В разделе обновлений его можно сохранить добровольно для фоновых проверок.

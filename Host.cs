@@ -31,18 +31,45 @@ internal sealed class CraftPanel : Form {
     readonly Dictionary<string,string> chosenPaths=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     readonly System.Windows.Forms.Timer clock=new System.Windows.Forms.Timer{Interval=20000};
     bool clockBusy;
+    // Skip only explicitly disabled policies. The bridge remains the authority
+    // for malformed files, time, session checks, locks and all mutations.
+    static bool NeedsTick(string policy) {
+        try {
+            var file=new FileInfo(policy);
+            if((file.Attributes & FileAttributes.ReparsePoint)!=0 || file.Length>131072)return true;
+            using(var stream=file.Open(FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
+            using(var reader=new StreamReader(stream,Encoding.UTF8,true)){
+                if(stream.Length>131072)return true;
+                var settings=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
+                object value;
+                if(settings==null || !settings.TryGetValue("restart",out value) || !(value is bool) || (bool)value)return true;
+                foreach(string key in new[]{"startAt","commandAt","backupAt"})
+                    if(!settings.TryGetValue(key,out value) || value as string!="")return true;
+                return false;
+            }
+        } catch(Exception ex){Debug.WriteLine(ex.Message);return true;}
+    }
+    static List<string> ScheduledServers(){
+        var ids=new List<string>();
+        if(!Directory.Exists(Data))return ids;
+        foreach(string policy in Directory.EnumerateFiles(Data,"policy-*.json")){
+            string id=Path.GetFileNameWithoutExtension(policy).Substring(7);
+            Guid parsed;
+            if(Guid.TryParseExact(id,"N",out parsed) && File.Exists(Path.Combine(Data,"servers",id+".json")) && NeedsTick(policy))
+                ids.Add(id);
+        }
+        return ids;
+    }
     async void Scheduled(object sender,EventArgs e) {
         if(closing || switching || checkingExit || clockBusy || runningAction || (postUpdate&&!bootConfirmed))return;
         clockBusy=true;
         try{
-            if(!Directory.Exists(Data))return;
-            foreach(string policy in Directory.GetFiles(Data,"policy-*.json")){
-                string id=Path.GetFileNameWithoutExtension(policy).Substring(7);
-                Guid parsed;
-                if(!Guid.TryParseExact(id,"N",out parsed)||!File.Exists(Path.Combine(Data,"servers",id+".json")))continue;
+            var ids=await Task.Run(()=>ScheduledServers());
+            foreach(string id in ids){
                 if(closing||runningAction)return;
                 string req=Json.Serialize(new {op="scheduleTick",sid=id});
-                await Task.Run(()=>Call(req,false));
+                try{await Task.Run(()=>Call(req,false));}
+                catch(Exception ex){Debug.WriteLine(ex.Message);}
             }
         } catch(Exception ex){Debug.WriteLine(ex.Message);}finally{clockBusy=false;}
     }
@@ -152,7 +179,11 @@ internal sealed class CraftPanel : Form {
             int dark=1;
             DwmSetWindowAttribute(Handle,20,ref dark,4);
             var profile=Path.Combine(Data,Key);
-            var env=await CoreWebView2Environment.CreateAsync(null,profile);
+            // Start the library worker while WebView2 creates its environment.
+            var environment=CoreWebView2Environment.CreateAsync(null,profile);
+            monitor=StartBridge();
+            var env=await environment;
+            if(closing)return;
             await web.EnsureCoreWebView2Async(env);
             var core=web.CoreWebView2;
             core.Settings.AreDevToolsEnabled=false;
@@ -283,7 +314,11 @@ internal sealed class CraftPanel : Form {
             string op=(string)req["op"];
             const string allowed="library inspect attach detach pickExisting pickNew state schema catalog start stop restart command stats progress pause plan generate continue settings profile log backup verify restore diagnostics reset update check copy open firewall eula projectSite acceptLicense javaInstall setHeap switchWorld itemsCatalog wizardMeta wizardCheck wizardCreate wizardProgress contentList contentCheck contentSearch contentInstall contentManage contentUpgrade contentRollback contentDetails pickJar pickPack pickBackup pickWorld pickStorage pickExport pickTheme wizardCancel wizardBuilds engineCheck engineUpdate netStatus netPublic netProbe netInstall netControl netSave netBind netMap netClaim netAgentInfo vaultRename vaultDelete vaultImport vaultExport vaultSettings backupClone scheduleSave fileList fileRead fileSave worldImport themeList themeImport themeExport themeRemove themeCreate packSearch packVersions packInspect packMeta packUpdate crossplayCheck crossplayInstall migrateInfo migrateCheck migratePlan migrateApply migrateUndo appUpdate appInstall serverConfig serverRuntime serverRules modeInfo modeSave seedCatalog seedPlan seedApply";
             if(Array.IndexOf(allowed.Split(' '),op)<0) throw new ArgumentException("Неизвестная операция.");
-            bool poll=op=="state" || op=="schema" || op=="catalog" || op=="library" || op=="wizardProgress";
+            object logName;
+            bool plainLog=op=="log" && req.TryGetValue("name",out logName) && logName is string
+                && !((string)logName).EndsWith(".gz",StringComparison.OrdinalIgnoreCase);
+            bool poll=op=="state" || op=="schema" || op=="catalog" || op=="library" || op=="wizardProgress"
+                || op=="seedCatalog" || plainLog;
             var reads=new[]{"contentSearch","contentDetails","contentList","contentCheck","itemsCatalog","wizardMeta","wizardCheck","wizardCancel","wizardBuilds","engineCheck","netStatus","netPublic","netProbe","netAgentInfo","fileList","fileRead","themeList","packSearch","packVersions","packInspect","packMeta","crossplayCheck","appUpdate","serverConfig","modeInfo","seedCatalog","seedPlan","migrateCheck","migrateInfo","migratePlan","eula","projectSite"};
             if(!poll && Array.IndexOf(reads,op)<0 && op!="open" && op!="copy" && op!="plan" && op!="log") {
                 if(clockBusy || runningAction) throw new InvalidOperationException("Уже выполняется другая операция.");

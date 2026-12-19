@@ -7,6 +7,9 @@ $ToolDir=Join-Path $PSScriptRoot 'native'
 . "$PSScriptRoot\Library.ps1"
 . "$PSScriptRoot\Options.ps1"
 . "$PSScriptRoot\Read.ps1"
+# Import trusted definitions once. Rebuild paths, profiles and schema for each request.
+. "$ToolDir\Diagnostics.ps1" -DeferredContext
+. "$ToolDir\Archive.ps1" -DeferredContext
 function Start-PanelServer([string]$Mode,[bool]$Local) {
     if ($Mode -cnotin 'MANAGED','BALANCED','PERFORMANCE','ULTRA_DISTANCE','TUNED') { throw 'Проверьте режим запуска.' }
     $guard=Enter-McLock
@@ -104,7 +107,7 @@ function Invoke-PanelOperation($req) {
     if($Core -in 'Velocity','BungeeCord','Waterfall'){$ServerPort=[int]$Server.port}
     $LevelName=Get-LevelName $properties
     if([IO.Directory]::Exists("$Root\$LevelName") -and ([IO.File]::GetAttributes("$Root\$LevelName") -band [IO.FileAttributes]::ReparsePoint)){throw 'Ссылка вместо папки мира.'}
-    . "$PSScriptRoot\Options.ps1"
+    $Schema=New-PanelSchema
     if(!$Server.legacy){
         $Schema['server-port']=@('Порт сервера','Система',1,65535)
         $Schema['view-distance']=@('Дальность прорисовки','Основные',2,(Get-GameFeatures $Version).maxView)
@@ -112,8 +115,8 @@ function Invoke-PanelOperation($req) {
         if((Get-GameBaseline $Version) -lt [version]'1.21.9'){$Schema['pvp']=@('Бои между игроками','Основные')}
         if($req.op -in 'profile','reset','check','update','pause','continue','progress','generate','plan'){throw 'Это действие относится к исходному серверу Fabric 26.4.'}
     }
-    . "$ToolDir\Diagnostics.ps1" -FunctionsOnly
-    . "$ToolDir\Archive.ps1"
+    . Initialize-McContext
+    $BackupRoot=Join-Path $Root 'backups'
     if($req.op -in 'restore','backup','verify' -or $req.op -like 'vault*'){return Invoke-Vault $req}
     if($req.op -in 'modeInfo','modeSave'){
         . "$PSScriptRoot\Performance.ps1"

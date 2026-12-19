@@ -34,8 +34,11 @@ function Import-PanelWorld($r){
     foreach($f in $files){
         $p=Join-Path $temp $f.FullName.Substring($source.Length+1)
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p))
+        Assert-McArchiveSource $f.FullName $source
         [IO.File]::Copy($f.FullName,$p,$false)
-        if((Get-FileHash -LiteralPath $p).Hash -ne (Get-FileHash -LiteralPath $f.FullName).Hash){throw 'Мир менялся во время копирования.'}
+        $copyHash=(Get-FileHash -LiteralPath $p).Hash
+        Assert-McArchiveSource $f.FullName $source
+        if($copyHash -ne (Get-FileHash -LiteralPath $f.FullName).Hash){throw 'Мир менялся во время копирования.'}
     }
     if(!$pin -and [IO.File]::Exists($lockPath)){throw 'Исходный мир открыт. Импорт остановлен.'}
     [IO.Directory]::Move($temp,$dest)
@@ -51,11 +54,15 @@ function Invoke-FileOperation($r){
     $path=Get-WorkspaceFile $rel
     if($r.op -eq 'fileList'){
         if(![IO.Directory]::Exists($path)){throw 'Папка не найдена.'}
-        $rows=@(foreach($child in (Get-ChildItem -LiteralPath $path |Sort-Object @{Expression='PSIsContainer';Descending=$true},Name|Select-Object -First 500)){
+        $listed=0
+        $limited=$false
+        $rows=@(foreach($child in (Get-ChildItem -LiteralPath $path |Sort-Object @{Expression='PSIsContainer';Descending=$true},Name)){
             try{$null=Get-WorkspaceFile ($child.FullName.Substring($Root.Length+1).Replace('\','/'))}catch{continue}
+            if($listed -ge 500){$limited=$true;break}
+            $listed++
             @{name=$child.Name;folder=$child.PSIsContainer;size=$child.Length;editable=(!$child.PSIsContainer -and $child.Length -le 96KB -and $child.Extension -in '.json','.yml','.yaml','.conf','.toml','.cfg','.properties','.json5','.txt' -and $child.Name -notin 'server.properties','eula.txt','user_jvm_args.txt','fabric-server-launcher.properties')}
         })
-        return @{rows=$rows;limited=($rows.Count -ge 500)}
+        return @{rows=$rows;limited=$limited}
     }
     if($rel -notmatch '\.(json|ya?ml|conf|toml|cfg|properties|json5|txt)$' -or [IO.Path]::GetFileName($rel) -in 'server.properties','eula.txt','user_jvm_args.txt','fabric-server-launcher.properties'){throw 'Этот файл редактируется отдельно.'}
     $handle=$null

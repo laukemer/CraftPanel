@@ -59,14 +59,21 @@ function Get-ContentHash([string]$File,[string]$Hash) {
     return (Get-ContentDigest -LiteralPath $File -Algorithm $algo).Hash
 }
 function Read-ContentEntry($Entry,[int]$Limit=1MB) {
-    if (!$Entry -or $Entry.Length -gt $Limit) {throw 'Манифест отсутствует или слишком велик.'}
-    $r=[IO.StreamReader]::new($Entry.Open(),[Text.Encoding]::UTF8)
+    if (!$Entry -or $Entry.Length -lt 0 -or $Entry.Length -gt $Limit) {throw 'Манифест отсутствует или слишком велик.'}
+    # ZIP records bytes. Bound the raw read before decoding any BOM or multibyte text.
+    $bytes=[byte[]]::new([int]$Entry.Length)
+    $stream=$Entry.Open()
     try {
-        $buf=[char[]]::new($Limit+1)
-        $n=$r.ReadBlock($buf,0,$buf.Length)
-        if ($n -gt $Limit) {throw 'Превышено ограничение манифеста.'}
-        return [string]::new($buf,0,$n)
-    } finally { $r.Dispose() }
+        $at=0
+        while ($at -lt $bytes.Length) {
+            $read=$stream.Read($bytes,$at,$bytes.Length-$at)
+            if (!$read) {throw 'Неполный манифест.'}
+            $at+=$read
+        }
+        if ($stream.ReadByte() -ne -1) {throw 'Превышено ограничение манифеста.'}
+    } finally { $stream.Dispose() }
+    $r=[IO.StreamReader]::new([IO.MemoryStream]::new($bytes),[Text.Encoding]::UTF8)
+    try { return $r.ReadToEnd() } finally { $r.Dispose() }
 }
 function Read-ContentJar([string]$Path) {
     $z=[IO.Compression.ZipFile]::OpenRead($Path)
@@ -104,7 +111,7 @@ function Read-ContentJar([string]$Path) {
         return @{id=$name;ver=$versionName;deps=$deps;breaks=$blocks;client=$clientOnly}
     } finally { $z.Dispose() }
 }
-function Read-ContentInventory {
+function Read-ContentInventory([string]$OnlyFile='') {
     $meta=Get-ContentPath '.craftpanel-content/files.json'
     if ([IO.File]::Exists($meta)) {
         if ((Get-Item -LiteralPath $meta -Force).Length -gt 3MB) {throw 'Повреждён индекс контента.'}
@@ -118,6 +125,7 @@ function Read-ContentInventory {
         $leaf=[IO.Path]::GetFileName($f)
         if ($leaf -notmatch '\.jar(?:\.disabled)?$') {continue}
         $rel=$cp.folder+'/'+$leaf
+        if ($OnlyFile -and !$rel.Equals($OnlyFile,[StringComparison]::OrdinalIgnoreCase)) {continue}
         $path=Get-ContentPath $rel
         $m=$cp.metadata[$rel]
         $jar=$null

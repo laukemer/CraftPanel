@@ -98,12 +98,18 @@ function Get-LiveRules([string]$session,$names) {
     # Ignore all historical results and player chat. Read the console from
     # its current byte offset; use latest.log for servers with a custom console.
     $logs=@()
+    $pending=@{}
     try {
         foreach($path in "$Root\logs\console.log",$Latest){
             if(![IO.File]::Exists($path)){continue}
             $stream=[IO.File]::Open($path,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-            $null=$stream.Seek(0,'End')
-            $logs+=[IO.StreamReader]::new($stream,$Utf,$false)
+            $reader=[IO.StreamReader]::new($stream,$Utf,$false)
+            $logs+=$reader
+            if ($stream.Length -gt 0) {
+                $null=$stream.Seek(-1,'End')
+                # A line already in progress cannot be a reply to our query.
+                if ($stream.ReadByte() -ne 10) { $pending[$reader]='!' }
+            }
         }
         if(!$logs.Count){throw 'Журнал сервера недоступен.'}
         foreach($rule in $names.Values){Send-RuleLine $session $rule}
@@ -111,8 +117,14 @@ function Get-LiveRules([string]$session,$names) {
         for($i=0;$i -lt 32;$i++){
             foreach($log in $logs){
                 if($log.BaseStream.Length-$log.BaseStream.Position -gt 1MB){throw 'Журнал обновляется слишком быстро. Повторите запрос.'}
-                $lines=$log.ReadToEnd() -split '\r?\n'
-                foreach($line in $lines){
+                $chunk=$log.ReadToEnd()
+                if(!$chunk){continue}
+                # Each file may end mid-line during a write. Never accept an unfinished response.
+                $lines=([string]$pending[$log]+$chunk) -split '\r?\n'
+                $pending[$log]=$lines[-1]
+                if($pending[$log].Length -gt 1MB){throw 'Журнал обновляется слишком быстро. Повторите запрос.'}
+                for($j=0;$j -lt $lines.Count-1;$j++){
+                    $line=$lines[$j]
                     if($line -cmatch '^\[[\d:]+\] \[(?:Server thread/)?INFO\](?::)? (?:System chat: )?Game rule (?:minecraft:)?([a-zA-Z0-9_]+) is currently set to (true|false)\s*$'){
                         $key=$Matches[1]
                         $value=$Matches[2]
@@ -139,12 +151,15 @@ function Invoke-ServerConfig($req) {
             return @{session=$req.session;names=$names;values=(Get-LiveRules $req.session $names)}
         }
         'serverRules' {
+            if($req.section -isnot [string] -or $req.section -notin 'rules','mobs'){throw 'Выберите раздел настроек.'}
             $names=Get-LiveRuleNames $req.section
             if($req.confirm -cne 'RULE' -or $req.key -isnot [string] -or $req.key -cnotin $names.Keys -or $req.value -isnot [string] -or $req.value -cnotin 'true','false'){throw 'Подтвердите выбранное правило.'}
-            $current=Get-LiveRules $req.session $names
+            $target=@{}
+            $target[$req.key]=$names[$req.key]
+            $current=Get-LiveRules $req.session $target
             if($req.before -isnot [string] -or $current[$req.key] -cne $req.before){throw 'Правило изменилось. Обновите страницу.'}
-            Send-RuleLine $req.session ($names[$req.key]+' '+$req.value)
-            $checked=Get-LiveRules $req.session $names
+            Send-RuleLine $req.session ($target[$req.key]+' '+$req.value)
+            $checked=Get-LiveRules $req.session $target
             if($checked[$req.key] -cne $req.value){throw 'Правило не применилось. Проверьте консоль.'}
             return 'Сервер подтвердил изменение правила.'
         }

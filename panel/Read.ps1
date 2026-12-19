@@ -32,6 +32,16 @@ function Read-PanelTail([string]$Path,[int]$Count=220) {
             if ($f.Length -gt 32MB) { throw 'Большой архив. Откройте его через папку журналов.' }
             $stream=[IO.Compression.GZipStream]::new($f,[IO.Compression.CompressionMode]::Decompress)
         } else {
+            # Source-only runs and older hosts can still use the streaming reader.
+            if ($null -eq $script:LogReader) {
+                $hostFile=Join-Path $PSScriptRoot 'CraftPanel.exe'
+                $script:LogReader=$false
+                if ([IO.File]::Exists($hostFile)) {
+                    $readerType=[Reflection.Assembly]::LoadFrom($hostFile).GetType('CraftPanelLog')
+                    if ($readerType) { $script:LogReader=$readerType }
+                }
+            }
+            if ($script:LogReader) { return $script:LogReader::Read($f,$Count) }
             if ($f.Length -gt 2MB) { $null=$f.Seek(-2MB,'End'); $skip=$true }
             $stream=$f
         }
@@ -75,6 +85,16 @@ function Get-PanelOnline($Session,$Reply) {
     return $names
 }
 function Get-PanelStatus {
+    # The monitor serializes requests. Never mix samples when switching servers.
+    if ($null -eq $script:PanelSamples) { $script:PanelSamples=[ordered]@{} }
+    $key=[string]$Server.id+'|'+$Root
+    $sample=$script:PanelSamples[$key]
+    if ($sample) { $script:PanelSamples.Remove($key) }
+    else {
+        if ($script:PanelSamples.Count -ge 4) { $script:PanelSamples.RemoveAt(0) }
+        $sample=@{}
+    }
+    $script:PanelSamples[$key]=$sample
     $s=Get-McSession
     $props=Get-PanelProperties
     $managed=$false
@@ -92,11 +112,12 @@ function Get-PanelStatus {
         $ram=$process.WorkingSet64
         $now=[datetime]::UtcNow
         $uptime=[int]($now-$process.StartTime.ToUniversalTime()).TotalSeconds
-        if ($script:SampleId -eq $s.Id) {
-            $delta=($now-$script:SampleTime).TotalSeconds
-            if ($delta -gt 0.1) { $cpu=[math]::Max(0,[math]::Round(($process.CPU-$script:SampleCpu)*100/$delta/[Environment]::ProcessorCount,1)) }
+        $elapsedCpu=$process.CPU
+        if ($sample.id -eq $s.Id) {
+            $delta=($now-$sample.time).TotalSeconds
+            if ($delta -gt 0.1) { $cpu=[math]::Max(0,[math]::Round(($elapsedCpu-$sample.cpu)*100/$delta/[Environment]::ProcessorCount,1)) }
         }
-        $script:SampleId=$s.Id; $script:SampleTime=$now; $script:SampleCpu=$process.CPU
+        $sample.id=$s.Id; $sample.time=$now; $sample.cpu=$elapsedCpu
         if ($s.Ready -and !$Server.legacy -and !$UseStatus) { $ready=$true }
         elseif ($s.Ready) {
             try {
@@ -107,6 +128,7 @@ function Get-PanelStatus {
         if (!$managed) { $msg='Диспетчер закрыт. Проверьте сохранение мира в журнале.' }
         $ip=$s.Address
     } else {
+        $sample.id=$null
         if (!$Server.legacy) { $ip=$ServerIP }
         elseif (!$script:PanelIp -or $script:NextIp -lt [datetime]::Now) {
             try { $script:PanelIp=Get-McIp } catch { $script:PanelIp='127.0.0.1'; $msg=$_.Exception.Message }
@@ -125,11 +147,11 @@ function Get-PanelStatus {
     $logKey='empty'
     if ($logPath -and [IO.File]::Exists($logPath)) {
         $file=[IO.FileInfo]::new($logPath)
-        $logKey=$logPath+'|'+$file.LastWriteTimeUtc.Ticks+'|'+$file.Length
+        $logKey=$logPath+'|'+$file.CreationTimeUtc.Ticks+'|'+$file.LastWriteTimeUtc.Ticks+'|'+$file.Length+'|'+$s.Id
     }
-    if ($logKey -ne $script:LastLogKey) {
-        $script:LastLog=@(Read-PanelTail $logPath 500)
-        $script:LastLogKey=$logKey
+    if ($logKey -ne $sample.logKey) {
+        $sample.log=@(Read-PanelTail $logPath 500)
+        $sample.logKey=$logKey
     }
     $policy=Get-PanelPolicy
     try{$BackupRoot=Get-VaultFolder $policy;$list=@(Get-McBackup)}catch{$list=@();$msg=$_.Exception.Message}
@@ -152,7 +174,7 @@ function Get-PanelStatus {
         online=$online; count=$count; max=$max; logFile=[IO.Path]::GetFileName([string]$logPath)
         known=@(Read-PanelNames 'usercache.json'); ops=@(Read-PanelNames 'ops.json')
         bans=@(Read-PanelNames 'banned-players.json'); whitelist=@(Read-PanelNames 'whitelist.json')
-        log=$script:LastLog; copies=$list.Count
+        log=$sample.log; copies=$list.Count
     }
 }
 function Get-PanelCatalog {
