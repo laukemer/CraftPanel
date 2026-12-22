@@ -27,8 +27,9 @@ $server=@{path=$dir;id=$id;name='Panel';version='26.4';core='Fabric';legacy=$fal
 function Register-TestServer {
     [IO.File]::WriteAllText("$registry\$id.json",($server|ConvertTo-Json -Compress),$utf)
 }
-function Invoke-Listing([string]$op,$fields=@{},[switch]$Reject) {
+function Invoke-Listing([string]$op,$fields=@{},[switch]$Reject,[switch]$WithBom) {
     $msg=(@{op=$op;sid=$id}+$fields)|ConvertTo-Json -Depth 5 -Compress
+    if($WithBom){$msg=[string][char]0xfeff+$msg}
     $bytes=$utf.GetBytes($msg+"`n")
     $bridge.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
     $bridge.StandardInput.BaseStream.Flush()
@@ -56,7 +57,7 @@ try {
     Register-TestServer
     $original="server-port=0`r`nmotd=Old\nWorld`r`nlevel-name=world`r`nhardcore=true`r`n"
     [IO.File]::WriteAllText($props,$original,$utf)
-    $info=Invoke-Listing listingInfo
+    $info=Invoke-Listing listingInfo -WithBom
     Check-Listing ($info.motd -ceq "Old`nWorld" -and !$info.icon -and $info.proof) 'Preview'
     $change=@{motd="§aМой сервер`nИграй с нами = $"+'1';proof=$info.proof;confirm='LISTING';icon=(New-TestImage 64)}
     $null=Invoke-Listing listingSave $change

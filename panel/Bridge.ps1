@@ -332,7 +332,8 @@ function Invoke-PanelOperation($req) {
 }
 while ($null -ne ($raw=[Console]::ReadLine())) {
     try {
-        $request=$raw | ConvertFrom-Json
+        # .NET Framework can prefix redirected stdin with the console's UTF-8 BOM.
+        $request=$raw.TrimStart([char]0xfeff) | ConvertFrom-Json
         $data=Invoke-PanelOperation $request
         $out=@{ok=$true;data=$data}
     } catch { Write-PanelError $request.op $_; $out=@{ok=$false;error=$_.Exception.Message} }
