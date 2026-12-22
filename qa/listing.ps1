@@ -10,7 +10,17 @@ $registry="$env:LOCALAPPDATA\CraftPanel\servers"
 $null=[IO.Directory]::CreateDirectory($registry)
 $null=[IO.Directory]::CreateDirectory($dir)
 $utf=[Text.UTF8Encoding]::new($false)
-$OutputEncoding=[Console]::OutputEncoding=$utf
+# Write UTF-8 bytes like Host.Exchange. Piping text through a second powershell.exe
+# depends on the runner's console encoding and may prepend a byte order mark.
+$start=[Diagnostics.ProcessStartInfo]::new("$PSHOME\powershell.exe",'-NoLogo -NoProfile -NonInteractive -File .\Bridge.ps1')
+$start.WorkingDirectory=[IO.Path]::GetFullPath($PanelDirectory)
+$start.UseShellExecute=$false
+$start.CreateNoWindow=$true
+$start.RedirectStandardInput=$true
+$start.RedirectStandardOutput=$true
+$start.StandardOutputEncoding=$utf
+$start.EnvironmentVariables['PSModulePath']="$PSHOME\Modules"
+$bridge=$null
 $props="$dir\server.properties"
 $png="$dir\server-icon.png"
 $server=@{path=$dir;id=$id;name='Panel';version='26.4';core='Fabric';legacy=$false;major=25;port=0;heap=2}
@@ -19,8 +29,13 @@ function Register-TestServer {
 }
 function Invoke-Listing([string]$op,$fields=@{},[switch]$Reject) {
     $msg=(@{op=$op;sid=$id}+$fields)|ConvertTo-Json -Depth 5 -Compress
-    $res=$msg | & "$PSHOME\powershell.exe" -NoLogo -NoProfile -NonInteractive -File "$PanelDirectory\Bridge.ps1" | ConvertFrom-Json
-    if($LASTEXITCODE -or $null -eq $res.ok){throw "No response $op"}
+    $bytes=$utf.GetBytes($msg+"`n")
+    $bridge.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
+    $bridge.StandardInput.BaseStream.Flush()
+    $line=$bridge.StandardOutput.ReadLineAsync()
+    if(!$line.Wait(30000) -or !$line.Result){throw "No response $op"}
+    $res=$line.Result | ConvertFrom-Json
+    if($null -eq $res.ok){throw "Invalid response $op"}
     if($Reject){if($res.ok){throw "Unexpected success $op"};return}
     if(!$res.ok){throw "$op $($res.error)"}
     return $res.data
@@ -36,6 +51,7 @@ function New-TestImage([int]$side) {
     } finally { $image.Dispose();$stream.Dispose() }
 }
 try {
+    $bridge=[Diagnostics.Process]::Start($start)
     Add-Type -AssemblyName System.Drawing
     Register-TestServer
     $original="server-port=0`r`nmotd=Old\nWorld`r`nlevel-name=world`r`nhardcore=true`r`n"
@@ -89,6 +105,11 @@ try {
     Invoke-Listing listingInfo -Reject
     'PASS listing settings, PNG, status, backups, stale state, lock, malformed requests and unsupported core'
 } finally {
+    if($bridge){
+        $bridge.StandardInput.Close()
+        if(!$bridge.WaitForExit(5000)){$bridge.Kill();$bridge.WaitForExit()}
+        $bridge.Dispose()
+    }
     $env:LOCALAPPDATA=$local
     if((Resolve-Path -LiteralPath $root).ProviderPath -ceq $root -and [IO.Path]::GetDirectoryName($root) -eq $PSScriptRoot -and [IO.Path]::GetFileName($root) -match '^listing-[a-f0-9]{32}$'){
         Remove-Item -LiteralPath $root -Recurse -Force
