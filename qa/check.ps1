@@ -13,7 +13,7 @@ if($CompileOnly){return}
 if($Signed){& $exe "$root\dist" $releaseVersion}else{& $exe}
 if($LASTEXITCODE){throw 'Update check failed'}
 if($Signed){return}
-foreach($test in 'packs','theme-test','wizardTest','control25','storage25','runtime25'){
+foreach($test in 'packs','theme-test','wizardTest','control25','storage25','runtime25','listing','localtitle'){
     & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -File "$PSScriptRoot\$test.ps1"
     if($LASTEXITCODE){throw "$test failed"}
 }

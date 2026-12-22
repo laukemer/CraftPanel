@@ -1,6 +1,10 @@
 (()=>{
 const d={};
 for(const pair of `Модпаки|Modpacks
+Оформление сохранено. Запустите сервер и обновите список в Minecraft.|Saved. Start the server and refresh the list in Minecraft.
+Название изменено в Minecraft на этом компьютере.|Server renamed in Minecraft on this PC.
+Закройте Minecraft и другие окна Java (javaw.exe), затем повторите.|Close Minecraft and other Java windows (javaw.exe) and try again.
+Файл servers.dat не найден. Добавьте сервер в выбранном профиле Minecraft.|No servers.dat file found. Add a server to the selected Minecraft profile.
 Готовые серверы|Server templates
 Файлы|Files
 Задачи|Tasks
@@ -358,7 +362,7 @@ if(window.language!=='en')return;
 const attrs=['title','aria-label','placeholder'];
 function convert(node,deep=true){
   if(node.nodeType===3){
-    if(node.parentElement?.closest('.terminal,.report,.filepath,#title,.tileinfo,.item-studio,.ct-shell,.ct-detail,.user strong,.selectedServer strong,#recent span,textarea,script,style'))return;
+    if(node.parentElement?.closest('.terminal,.report,.filepath,#title,.tileinfo,.item-studio,.ct-shell,.ct-detail,.user strong,.selectedServer strong,#recent span,textarea,.listing-preview,#localEntry,script,style'))return;
     const value=window.tr(node.nodeValue);if(value!==node.nodeValue)node.nodeValue=value;
   }else if(node.nodeType===1){
     for(const k of attrs)if(node.hasAttribute(k)){const val=node.getAttribute(k),out=window.tr(val);if(out!==val)node.setAttribute(k,out)}

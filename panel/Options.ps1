@@ -74,17 +74,18 @@ $Schema=New-PanelSchema
 function Test-PanelModes {
     return ($Server.major -ge 8 -and $Core -notin 'Bedrock','PocketMine-MP','PowerNukkitX','Velocity','BungeeCord','Waterfall' -and (Get-GameBaseline $Version) -ge [version]'1.0')
 }
-function ConvertFrom-PanelText([string]$Value) {
+function ConvertFrom-PanelText([string]$Value,[switch]$Motd) {
     return [regex]::Replace($Value,'\\(?:u[0-9A-Fa-f]{4}|.)',{
         param($m)
         if ($m.Length -eq 6) { return [char][convert]::ToInt32($m.Value.Substring(2),16) }
+        if ($Motd -and $m.Value -ceq '\n') { return "`n" }
         return $m.Value.Substring(1)
     })
 }
 function Get-PanelProperties {
-    $out=@{}
+    $out=@{motd='A Minecraft Server'}
     if (!$Server.legacy){
-        $out=@{'server-port'=[string]$ServerPort;motd=$Server.name;'max-players'='20';'view-distance'='10';'simulation-distance'='10';gamemode='survival';difficulty='easy';hardcore='false';'white-list'='false';'online-mode'='true';'spawn-protection'='16'}
+        $out=@{'server-port'=[string]$ServerPort;motd='A Minecraft Server';'max-players'='20';'view-distance'='10';'simulation-distance'='10';gamemode='survival';difficulty='easy';hardcore='false';'white-list'='false';'online-mode'='true';'spawn-protection'='16'}
         foreach($key in 'spawn-monsters','spawn-animals','spawn-npcs'){
             if($Schema.Contains($key)){$out[$key]='true'}
         }
@@ -101,13 +102,19 @@ function Get-PanelProperties {
     }
     foreach ($line in [IO.File]::ReadAllLines("$Root\server.properties")) {
         if ($line -match '^([\w-]+)=(.*)$' -and $Schema.Contains($Matches[1])) {
-            $out[$Matches[1]]=ConvertFrom-PanelText $Matches[2]
+            $out[$Matches[1]]=ConvertFrom-PanelText $Matches[2] -Motd:($Matches[1] -ceq 'motd')
         }
     }
     return $out
 }
 function Test-PanelValue([string]$Name,[string]$Value) {
     $spec=$Schema[$Name]
+    if ($Name -ceq 'motd') {
+        if (!$spec -or $Value.Length -gt 256 -or $Value -match '[\x00-\x09\x0b-\x1f\x7f]' -or $Value.Split([char]10).Length -gt 2) {
+            throw 'В описании допускается до двух строк и 256 символов без управляющих кодов.'
+        }
+        return
+    }
     if (!$spec -or $Value -match '[\x00-\x1f]') { throw "Недопустимый параметр $Name" }
     $errorText="Проверьте поле «$($spec[0])»."
     if ($spec.Count -eq 2) {
@@ -158,7 +165,7 @@ function Save-PanelOptionsLocked($Request) {
         if ($current[$key] -cne $Request.before.$key) { throw 'Настройки изменились извне. Обновите страницу.' }
         $pattern='(?m)^'+[regex]::Escape($key)+'=[^\r\n]*'
         if($data -match ('(?m)^[ \t]*'+[regex]::Escape($key)+'(?:[ \t\f]|:|\r?$)')){throw "Неоднозначная запись $key в server.properties."}
-        if (!$Server.legacy -and ![regex]::IsMatch($data,$pattern)) { $data+=[Environment]::NewLine+$key+'='+[Environment]::NewLine }
+        if ((!$Server.legacy -or $key -ceq 'motd') -and ![regex]::IsMatch($data,$pattern)) { $data+=[Environment]::NewLine+$key+'='+[Environment]::NewLine }
         if ([regex]::Matches($data,$pattern).Count -ne 1) { throw "Значение $key отсутствует или встречается дважды." }
         $value=[regex]::Replace($value,'[^\x21-\x7e]|[\\:=]',{param($m) '\u{0:x4}' -f [int][char]$m.Value})
         $data=[regex]::Replace($data,$pattern,($key+'='+$value.Replace('$','$$')))

@@ -105,6 +105,7 @@ function changeProfile(el){
 function editorGroups(){
   const all={
     'Основные':['settings','Слоты, режим и сложность'],
+    'Список серверов':['listing','Название и значок в Minecraft'],
     'Производительность':['bolt','Режим запуска, чанки и JVM'],
     'Профили':['layers','Настройки старых профилей BAT'],
     'Java и память':['chip','Среда запуска и лимит памяти'],
@@ -116,6 +117,7 @@ function editorGroups(){
     'Ресурсы':['box','Наборы ресурсов']
   };
   const visible=g=>{
+    if(g==='Список серверов')return !isUdpCore(st.core)&&!isProxy(st.core);
     if(g==='Производительность')return st.canTune;
     if(g==='Мобы')return st.canMobs;
     if(g==='Профили')return st.legacy;
@@ -136,6 +138,7 @@ function renderEditor(){
   }
   const tabs=groups.map(g=>btn('group',serverLabel(g),'',g===editGroup?'current':'','',`data-name="${g}"`)).join('');
   const header=crumbs('Настройки',serverLabel(editGroup),'settingsBack')+`<div class="tabs">${tabs}</div>`;
+  if(editGroup==='Список серверов')return renderListing(header);
   if(editGroup==='Производительность')return renderPerformance(header);
   if(['Java и память','Правила мира','Мобы'].includes(editGroup))return renderServerConfig(header);
   const def=profile?Object.fromEntries(Object.entries(profileLabels).map(([k,t])=>[k,[t,editGroup,...st.limits[k]]])):schema;
@@ -143,7 +146,8 @@ function renderEditor(){
     const v=String(src[k]),title=`<span>${esc(serverLabel(a[0]))}<small>${esc(k)}</small></span>`;
     if(a.length===2)return `<label class="field toggle">${title}<input type="checkbox" name="${k}" ${v==='true'?'checked':''}></label>`;
     let input;
-    if(a.length===3)input=`<input name="${k}" type="text" value="${esc(v)}" maxlength="${a[2]}" autocomplete="off">`;
+    if(k==='motd')input=`<textarea class="listing-motd" name="motd" rows="2" maxlength="256" autocomplete="off">\n${esc(v)}</textarea>`;
+    else if(a.length===3)input=`<input name="${k}" type="text" value="${esc(v)}" maxlength="${a[2]}" autocomplete="off">`;
     else if(typeof a[2]==='number') input=`<input type="number" required name="${k}" min="${a[2]}" max="${a[3]}" step="${k==='Ratio'?'0.01':'1'}" value="${esc(v)}">`;
     else input=`<select name="${k}">${options(Object.fromEntries([...new Set([...a.slice(2),v])].map(o=>[o,propertyLabel(k,o)])),v)}</select>`;
     return `<label class="field">${title}${input}</label>`;
@@ -157,6 +161,7 @@ function renderEditor(){
 }
 function saveEditor(after){
   if(!$('#editor')?.reportValidity())return;
+  if(editGroup==='Список серверов')return saveListing(after);
   if(editGroup==='Java и память')return saveServerRuntime(after);
   if(editGroup==='Производительность')return savePerformance(after);
   const profile=editGroup==='Профили',values=editorValues();

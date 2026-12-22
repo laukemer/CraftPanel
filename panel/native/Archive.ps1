@@ -68,7 +68,7 @@ function New-McBackup {
     if(![IO.Directory]::Exists($BackupRoot)){$null=[IO.Directory]::CreateDirectory($BackupRoot)}
     if([IO.File]::GetAttributes($BackupRoot) -band [IO.FileAttributes]::ReparsePoint){throw 'Папка архивов не должна быть ссылкой.'}
     $compression=if($VaultCompression -in 'Fastest','Optimal','NoCompression'){$VaultCompression}else{'Fastest'}
-    $sources=@('world','config','mods','libraries','tools','server.jar','fabric-server-launch.jar','fabric-server-launcher.properties','server.properties','eula.txt','banned-ips.json','banned-players.json','ops.json','whitelist.json','usercache.json','STOP.ps1','README_RU.md')
+    $sources=@('world','config','mods','libraries','tools','server.jar','fabric-server-launch.jar','fabric-server-launcher.properties','server.properties','server-icon.png','eula.txt','banned-ips.json','banned-players.json','ops.json','whitelist.json','usercache.json','STOP.ps1','README_RU.md')
     $sources+=@(Get-ChildItem -LiteralPath $Root -File -Filter '*.bat' | Select-Object -ExpandProperty Name)
     if (!$Server.legacy) {
         $sources=@(Get-ChildItem -LiteralPath $Root -Force | Where-Object { $_.Name -notin 'backups','logs','.craftpanel','cache','crash-reports','state','.playit','playit.toml' -and $_.Name -notlike 'restored-*' }| ForEach-Object {$_.Name})

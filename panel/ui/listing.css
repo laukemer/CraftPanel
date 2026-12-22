@@ -1,0 +1,33 @@
+.listing-motd{display:block;width:100%;min-width:0;padding:12px 14px;resize:vertical;min-height:74px;border-radius:9px;border:1px solid var(--stroke);font:400 15px/1.6 var(--mono);color:var(--text);background:var(--bg);caret-color:var(--accent)}
+.listing-motd:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.field:not(.toggle):has(.listing-motd){flex-direction:column;align-items:stretch}
+#listingBody{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);container-type:inline-size}
+.listing-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:start;gap:clamp(22px,3cqw,42px)}
+.listing strong{font-size:14px;color:var(--text);font-weight:600}
+.listing small,.listing-local small,#localHint{font-size:13px;font-weight:400;color:var(--sub);line-height:1.55}
+.listing small.listing-error{color:var(--red)}
+.listing-fields{display:grid;gap:22px;min-width:0}
+.listing-upload,.listing-sample{display:grid;gap:10px;min-width:0}
+.listing-preview{display:flex;align-items:center;gap:16px;min-height:122px;padding:20px;border-radius:10px;background-color:#181b1e;background-image:linear-gradient(45deg,#ffffff04 25%,transparent 25%,transparent 75%,#ffffff04 75%),linear-gradient(45deg,#ffffff04 25%,transparent 25%,transparent 75%,#ffffff04 75%);background-position:0 0,10px 10px;background-size:20px 20px;box-shadow:inset 0 0 0 1px #ffffff18;color:#eee;font:16px/1.45 var(--mono);text-shadow:1.5px 1.5px #000}
+#listingPicture:not([hidden]){display:grid;place-items:center;flex:none;width:64px;height:64px;background:#30373d;color:#c0c6ce}
+#listingPicture img{display:block;width:100%;height:100%;image-rendering:pixelated}
+.listing-copy{min-width:0;flex:1}
+.listing-line{color:white;font-weight:600;overflow-wrap:anywhere}
+#listingPreview{color:#bababa;white-space:pre-wrap;overflow-wrap:anywhere;min-height:2.9em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.listing .actions small{margin-right:auto;flex:1 1 270px}
+.listing-local{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:20px 22px}
+.listing-local h2{margin-bottom:5px}
+#localEntry,#localProfile{width:100%;text-overflow:ellipsis}
+#localHint:empty{display:none}
+@container (max-width:760px){
+ .listing-grid{grid-template-columns:minmax(0,1fr)}
+ .listing-local{padding:16px}
+}
+@container (max-width:455px){
+ .listing-preview{padding:12px;gap:10px;font-size:14px;min-height:98px}
+ #listingPicture:not([hidden]){width:48px;height:48px}
+ .listing .actions small{flex-basis:100%}
+ .listing button,.listing-local button{min-height:42px}
+ .listing .actions button,.listing-upload button{flex:auto}
+ .listing-local button{width:100%}
+}

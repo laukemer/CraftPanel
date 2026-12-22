@@ -42,7 +42,7 @@ function Write-PanelError($op,$ex){
         $log="$ServiceHome\operations.log"
         if([IO.File]::Exists($log) -and (([IO.File]::GetAttributes($log) -band [IO.FileAttributes]::ReparsePoint) -or [IO.FileInfo]::new($log).Length -gt 3MB)){return}
         $location=[IO.Path]::GetFileName($ex.InvocationInfo.ScriptName)
-        $detail=if ($op -match '^(net|content|pack|wizard|engine|migrate)'){$ex.Exception.GetType().Name}else{($ex.Exception.Message -replace '(?i)https?://\S+|\S*(secret|password|token|key)\S*','[скрыто]' -replace '[\r\n]',' ')}
+        $detail=if ($op -match '^(net|content|pack|wizard|engine|migrate|listing|localTitle)'){$ex.Exception.GetType().Name}else{($ex.Exception.Message -replace '(?i)https?://\S+|\S*(secret|password|token|key)\S*','[скрыто]' -replace '[\r\n]',' ')}
         [IO.File]::AppendAllText($log,"$(Get-Date -Format s) $PanelVersion $op $location $($ex.InvocationInfo.ScriptLineNumber) $detail"+[Environment]::NewLine,$Utf)
     }catch{}
 }
@@ -118,6 +118,10 @@ function Invoke-PanelOperation($req) {
     . Initialize-McContext
     $BackupRoot=Join-Path $Root 'backups'
     if($req.op -in 'restore','backup','verify' -or $req.op -like 'vault*'){return Invoke-Vault $req}
+    if($req.op -in 'listingInfo','listingSave','localTitleInfo','localTitleSave'){
+        . "$PSScriptRoot\Listing.ps1"
+        return Invoke-ListingOperation $req
+    }
     if($req.op -in 'modeInfo','modeSave'){
         . "$PSScriptRoot\Performance.ps1"
         return Invoke-Performance $req

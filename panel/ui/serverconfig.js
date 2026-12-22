@@ -4,6 +4,7 @@ function serverLabel(value){
   if(window.language!=='en')return value;
   return ({
     'Производительность':'Performance','Режим запуска, чанки и JVM':'Launch mode, chunks and JVM',
+    'Список серверов':'Server list','Название и значок в Minecraft':'Name and icon in Minecraft',
     'Мобы':'Mobs','Появление, поведение и добыча':'Spawning, behaviour and drops',
     'Настройки старых профилей BAT':'Original BAT launch profiles',
     'Появление монстров':'Monster spawning','Появление животных':'Animal spawning','Появление жителей':'Villager spawning',
